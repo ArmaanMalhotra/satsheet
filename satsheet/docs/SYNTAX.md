@@ -14,6 +14,7 @@ Every user-entered number is an **expression string** evaluated by `src/engine`.
   temperature `K`; current `A mA`; voltage `V`; charge `Ah mAh`; dimensionless `%` (=0.01) `ppm` `dB` (dB is a dimensionless *label*;
   use `undb()`/`db()` to convert).
 - Compound units: `W/m^2`, `kg*m^2`, `bit/s`, `J/kg`.
+- `^` binds to the unit even with spaces: `2 m ^ 2` and `2 m^2` both mean 2 m². To square a whole quantity use parentheses: `(2 m)^2` = 4 m².
 
 ## Operators and functions
 `+ - * / ^` and parentheses. Adding incompatible dimensions is an **error** (e.g. `1 kg + 1 W`).

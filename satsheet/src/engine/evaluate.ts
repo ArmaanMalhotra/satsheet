@@ -492,6 +492,23 @@ export class EngineContext {
     return v;
   }
 
+  /**
+   * Solar-cell degradation per year as a fraction. Values above 0.2 (i.e. > 20 %/yr, never realistic)
+   * are taken as a bare percentage ("1" → 1 %/yr) with a warning, so "1" cannot silently zero the array.
+   */
+  degradationCfg(src: string | undefined, warnings: string[]): number {
+    const q = this.cfg('panels.deg', src, DIMLESS, 'Degradation per year');
+    let v = q.v;
+    if (v < 0) throw new EngineError(`Degradation per year cannot be negative (got ${v})`);
+    if (v > 0.2) {
+      if (v >= 100) throw new EngineError(`Degradation per year must be below 100 % (got "${src}")`);
+      warnings.push(`Degradation per year: "${src}" was read as ${v} %/yr. Write "${v} %" to make this explicit.`);
+      v = v / 100;
+    }
+    if (v > 0.1) warnings.push(`Degradation per year ${+(v * 100).toFixed(2)} %/yr is unusually high (typical 0.5–3 %/yr).`);
+    return v;
+  }
+
   allocation(): Allocation {
     return this.memo('alloc', 'mode time allocation', () => {
       const { o } = this.orbit();
@@ -538,7 +555,7 @@ export class EngineContext {
           const eff = tryNum(() => this.fractionCfg('panels.eff', pn.cellEfficiency, 'Cell efficiency', warnings));
           const pack = tryNum(() => this.fractionCfg('panels.packing', pn.packingFactor, 'Packing factor', warnings));
           const cosf = tryNum(() => this.fractionCfg('panels.cos', pn.avgCosineFactor, 'Average cosine factor', warnings));
-          const deg = tryNum(() => this.fractionCfg('panels.deg', pn.degradationPerYearPct, 'Degradation per year', warnings));
+          const deg = tryNum(() => this.degradationCfg(pn.degradationPerYearPct, warnings));
           const years = tryNum(() => {
             const key = 'cfg:panels.years';
             const q = this.memo(key, 'Mission years', () => this.evalExpr(pn.missionYears, key));
@@ -555,6 +572,8 @@ export class EngineContext {
       const maxDod = P ? tryNum(() => this.fractionCfg('power.dod', P.maxDodPct, 'Max depth of discharge', warnings)) : NaN;
       const Xe = P ? tryNum(() => this.fractionCfg('power.xe', P.eclipsePathEfficiency, 'Eclipse path efficiency', warnings)) : NaN;
       const Xd = P ? tryNum(() => this.fractionCfg('power.xd', P.daylightPathEfficiency, 'Daylight path efficiency', warnings)) : NaN;
+      const nBat = P ? tryNum(() => (P.batteryEfficiency && P.batteryEfficiency.trim() !== '' ? this.fractionCfg('power.nbat', P.batteryEfficiency, 'Battery efficiency', warnings) : 0.9)) : NaN;
+      if (nBat === 0) errors.push('Battery efficiency cannot be 0');
       if (Xe === 0) errors.push('Eclipse path efficiency cannot be 0');
       if (Xd === 0) errors.push('Daylight path efficiency cannot be 0');
 
@@ -574,6 +593,7 @@ export class EngineContext {
         sunlitGenerationW: Psa,
         capacityWh: capJ / 3600,
         maxDodPct: maxDod * 100,
+        batteryEfficiency: nBat,
         Xe,
         Xd,
         modes: this.project.modes ?? [],
@@ -704,7 +724,9 @@ export class EngineContext {
         warnings.push(`No orbit results yet: thermal uses altitude ${altitudeKm} km and the default eclipse fraction.`);
       }
 
-      // Internal dissipation from the power budget (loads incl. equipment + system margins)
+      // Internal dissipation from the power budget.
+      // Hot: orbit-average scenario load WITH margins (or a forced hotModeId, continuous).
+      // Cold: CBE load (no margins: margins would add heat and make the cold case optimistic).
       let hotW = NaN;
       let coldW = NaN;
       let hotName: string | undefined;
@@ -717,21 +739,34 @@ export class EngineContext {
         coldW = 0;
         warnings.push('No operating modes: internal dissipation is 0.');
       } else {
-        const pick = (id: string | undefined, hot: boolean) => {
-          if (id) {
-            const m = per.find((x) => x.modeId === id);
-            if (m) return m;
-            warnings.push(`Thermal ${hot ? 'hot' : 'cold'}-case mode not found; using the ${hot ? 'highest' : 'lowest'} load mode.`);
-          }
-          return per.reduce((best, x) => (hot ? x.loadWithSystemMarginW > best.loadWithSystemMarginW : x.loadWithSystemMarginW < best.loadWithSystemMarginW) ? x : best, per[0]);
-        };
-        const h = pick(T.hotModeId, true);
-        const c = pick(T.coldModeId, false);
-        hotW = h.loadWithSystemMarginW * diss;
-        coldW = c.loadWithSystemMarginW * diss;
-        hotName = h.name;
-        coldName = c.name;
+        const hm = T.hotModeId ? per.find((x) => x.modeId === T.hotModeId) : undefined;
+        if (T.hotModeId && !hm) warnings.push('Thermal hot-case mode not found; using the orbit-average scenario load.');
+        if (hm) {
+          hotW = hm.loadWithSystemMarginW * diss;
+          hotName = `${hm.name} (continuous)`;
+        } else {
+          hotW = pn.budget.scenario.avgLoadW * diss;
+          hotName = 'orbit-average scenario';
+        }
+        let cm = T.coldModeId ? per.find((x) => x.modeId === T.coldModeId) : undefined;
+        if (T.coldModeId && !cm) warnings.push('Thermal cold-case mode not found; using the lowest-load mode.');
+        if (!cm) cm = per.reduce((best, x) => (x.loadCbeW < best.loadCbeW ? x : best), per[0]);
+        coldW = cm.loadCbeW * diss;
+        coldName = `${cm.name}, CBE`;
       }
+
+      // Lumped heat capacity for the end-of-eclipse transient: m_CBE × 900 J/(kg·K) (aluminium-dominated
+      // spacecraft, Gilmore Vol. I); skipped when the mass roll-up is unavailable.
+      let heatCapacityJK: number | undefined;
+      try {
+        if (this.root && this.props.has('mass')) {
+          const t = this.total(this.root, 'mass', null);
+          if (!t.error && t.cbe > 0) heatCapacityJK = t.cbe * 900;
+        }
+      } catch (e) {
+        if (e instanceof CycleError) throw e;
+      }
+      const eclipseDurationS = Number.isFinite(o.eclipseFractionMax) && Number.isFinite(o.periodMin) ? o.eclipseFractionMax * o.periodMin * 60 : undefined;
 
       const comps = this.reachable
         .filter((c) => c.thermal && (typeof c.thermal.opMinC === 'number' || typeof c.thermal.opMaxC === 'number'))
@@ -751,6 +786,8 @@ export class EngineContext {
         components: comps,
         hotModeName: hotName,
         coldModeName: coldName,
+        heatCapacityJK,
+        eclipseDurationS,
       });
       budget.warnings.unshift(...warnings);
       if (!Number.isFinite(budget.hotCaseC) || !Number.isFinite(budget.coldCaseC)) {
@@ -1113,7 +1150,8 @@ const THERMAL_REFS: Record<string, [(b: ThermalBudget) => number | undefined, Di
   hot_case: [(b) => b.hotCaseC + 273.15, DIMS.temperature, 'degC', true, 'Hot case temperature'],
   cold_case: [(b) => b.coldCaseC + 273.15, DIMS.temperature, 'degC', true, 'Cold case temperature'],
   hot_case_max: [(b) => b.hotCaseC + b.uncertaintyC + 273.15, DIMS.temperature, 'degC', true, 'Hot case + uncertainty'],
-  cold_case_min: [(b) => b.coldCaseC - b.uncertaintyC + 273.15, DIMS.temperature, 'degC', true, 'Cold case − uncertainty'],
+  cold_case_min: [(b) => (b.coldEclipseC ?? b.coldCaseC) - b.uncertaintyC + 273.15, DIMS.temperature, 'degC', true, 'Cold minimum (end of eclipse) − uncertainty'],
+  cold_eclipse: [(b) => (b.coldEclipseC ?? b.coldCaseC) + 273.15, DIMS.temperature, 'degC', true, 'Cold case at end of longest eclipse'],
   heater_required: [(b) => b.heaterRequiredW, DIMS.power, 'W', false, 'Heater power required'],
   margin_cold: [(b) => minOf(b.perComponent.map((r) => r.marginColdC)), DIMS.temperature, 'K', false, 'Worst cold margin'],
   margin_hot: [(b) => minOf(b.perComponent.map((r) => r.marginHotC)), DIMS.temperature, 'K', false, 'Worst hot margin'],

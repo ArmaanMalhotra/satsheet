@@ -5,7 +5,7 @@ import { useUi, type PageId } from '../state/ui';
 import { useProjectStore } from '../state/store';
 import { listSamples } from '../lib/samples';
 import { newBlank, newFromSample } from '../lib/projectActions';
-import { EXAMPLE_REPORTS } from '../lib/examples';
+import { FEATURED_EXAMPLE } from '../lib/examples';
 
 interface Step {
   id: string;
@@ -45,7 +45,7 @@ export function WelcomePanel() {
   const [open, setOpen] = useState(lsGet('satsheet.welcomeCollapsed') !== '1');
   const [done, setDone] = useState<string[]>(() => (lsGet('satsheet.tourDone') ?? '').split(',').filter(Boolean));
   const eo = listSamples().find((s) => /6u|eo/i.test(s.name + s.id));
-  const pdf = EXAMPLE_REPORTS.find((r) => r.kind === 'pdf');
+  const pdf = FEATURED_EXAMPLE;
 
   const toggle = () => {
     lsSet('satsheet.welcomeCollapsed', open ? '1' : '0');
@@ -108,7 +108,7 @@ export function WelcomePanel() {
               </button>
               {pdf && (
                 <a className="btn btn-sm" href={pdf.href} target="_blank" rel="noreferrer" data-testid="welcome-example-report">
-                  <FileText size={13} /> Example review pack
+                  <FileText size={13} /> Example CDR pack (PDF)
                 </a>
               )}
             </div>

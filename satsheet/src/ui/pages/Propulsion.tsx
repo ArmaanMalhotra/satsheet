@@ -88,7 +88,7 @@ export function PropulsionPage() {
         <h2>Propulsion & Δv budget</h2>
       </div>
       {project.propulsion ? (
-        <div className="prop-grid">
+        <div className="prop-grid prop-grid-dv">
           <ManeuverCard cfg={project.propulsion} dv={dv} />
           <PropConfigCard cfg={project.propulsion} dv={dv} />
         </div>

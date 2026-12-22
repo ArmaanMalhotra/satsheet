@@ -161,7 +161,7 @@ export function allocateModes(modes: Mode[], periodMin: number, eclipseFraction:
   return { perMode, unassignedSunMin, unassignedEclMin, warnings };
 }
 
-/** EOL array output while sunlit: S·A·η·packing·cosFactor·(1 − d)^years (SMAD §11.4). */
+/** EOL array output while sunlit: S·A_panel·η·packing·cosFactor·(1 − d)^years (SMAD §11.4). A_panel = panel (substrate) area; packing = cell-covered fraction. */
 export function solarArrayOutputW(p: {
   fluxWm2: number;
   areaM2: number;
@@ -198,6 +198,8 @@ export interface PowerInputs {
   sunlitGenerationW: number;
   capacityWh: number;
   maxDodPct: number;
+  /** Battery discharge efficiency n (SMAD eq. 11-6); DoD = Ee/(C·n). Default 1 (pure function), the engine passes 0.9. */
+  batteryEfficiency?: number;
   Xe: number;
   Xd: number;
   modes: Mode[];
@@ -216,6 +218,9 @@ function balance(Ee: number, Es: number, PsaTs: number, Xe: number, Xd: number) 
 /** Compute the power budget from numbers (all minutes / W / Wh). */
 export function computePowerBudget(inp: PowerInputs): PowerBudget {
   const { periodMin: T, Xe, Xd, sunlitGenerationW: Psa, capacityWh: C } = inp;
+  const n = inp.batteryEfficiency !== undefined && inp.batteryEfficiency > 0 ? inp.batteryEfficiency : 1;
+  /** Energy the battery can deliver to the loads (Wh). */
+  const Cn = C * n;
   const fe = Math.min(1, Math.max(0, inp.eclipseFraction));
   const Te = fe * T;
   const Ts = T - Te;
@@ -235,7 +240,7 @@ export function computePowerBudget(inp: PowerInputs): PowerBudget {
   const Es = EsWmin / 60;
   const available = (Psa * Ts) / 60; // Wh
   const b = balance(Ee, Es, available, Xe, Xd);
-  const dodPct = C > 0 ? (Ee / C) * 100 : Ee > 0 ? Infinity : 0;
+  const dodPct = Cn > 0 ? (Ee / Cn) * 100 : Ee > 0 ? Infinity : 0;
   if (dodPct > inp.maxDodPct + 1e-9) warnings.push(`Scenario depth of discharge ${dodPct.toFixed(1)} % exceeds the ${inp.maxDodPct} % limit.`);
   if (b.bal < 0) warnings.push('Nominal scenario is power-negative.');
 
@@ -247,7 +252,7 @@ export function computePowerBudget(inp: PowerInputs): PowerBudget {
     const cEe = (P * Te) / 60;
     const cEs = (P * Ts) / 60;
     const cb = balance(cEe, cEs, available, Xe, Xd);
-    const cDod = C > 0 ? (cEe / C) * 100 : cEe > 0 ? Infinity : 0;
+    const cDod = Cn > 0 ? (cEe / Cn) * 100 : cEe > 0 ? Infinity : 0;
     return {
       modeId: m.id,
       name: m.name,
@@ -305,7 +310,9 @@ export function computePowerBudget(inp: PowerInputs): PowerBudget {
  * so a power-positive scenario shows 100 % at eclipse entry.
  */
 function buildProfile(inp: PowerInputs, Te: number, Ts: number): PowerBudget['profile'] {
-  const { sunlitGenerationW: Psa, capacityWh: C, Xe, Xd } = inp;
+  const { sunlitGenerationW: Psa, Xe, Xd } = inp;
+  // SOC is tracked in load-deliverable Wh, so the usable capacity is C·n.
+  const C = inp.capacityWh * (inp.batteryEfficiency !== undefined && inp.batteryEfficiency > 0 ? inp.batteryEfficiency : 1);
   const loadById = new Map(inp.loads.map((l) => [l.modeId, l.loadW]));
   interface Block { modeId: string; dur: number; load: number; sunlit: boolean }
   const blocks: Block[] = [];

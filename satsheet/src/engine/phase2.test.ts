@@ -63,7 +63,7 @@ describe('baselines & diff', () => {
     expect(d.components.added).toEqual([{ id: 'c_new', name: 'New thing' }]);
     expect(d.components.removed.map((x) => x.id)).toEqual(['c_mli']);
     const labels = d.components.changed.flatMap((c) => c.changes.map((x) => `${x.label}: ${x.before} → ${x.after}`));
-    expect(labels).toContain('Battery pack 38.5 Wh (2s4p Li-ion) · mass: 310 g → 350 g');
+    expect(labels).toContain('Battery pack 38.5 Wh (2s2p Li-ion) · mass: 310 g → 350 g');
     expect(labels).toContain('On-board computer · power: 0.4 W → 0.5 W');
     expect(labels).toContain('UHF transceiver (1 W RF) · power (Downlink): 3.6 W → 4 W');
     expect(d.orbit.map((x) => `${x.label}: ${x.before} → ${x.after}`)).toContain('Orbit altitude: 500 km → 550 km');
@@ -189,7 +189,7 @@ describe('trade studies', () => {
     const ev = evaluateProject(p, ext3(p));
     const res = solveMinimum(p, ext3(p), { kind: 'config', path: 'power.batteryCapacityWh' }, { from: '5 Wh', to: '100 Wh' }, { requirementId: 'r_dod' });
     expect(res.feasible).toBe(true);
-    const expected = ev.power.scenario.eclipseEnergyWh / 0.3;
+    const expected = ev.power.scenario.eclipseEnergyWh / (0.3 * 0.9); // DoD = Ee/(C·n), n = 0.9
     expect(Math.abs(res.value! - expected) / expected).toBeLessThan(1e-3);
     expect(res.literal).toMatch(/Wh$/);
     expect(res.iterations).toBeLessThan(40);
@@ -200,9 +200,9 @@ describe('trade studies', () => {
     const r = solveMinimum(p, ext3(p), area, { from: '0.01 m^2', to: '0.2 m^2' });
     expect(r.feasible).toBe(true);
     expect(r.value!).toBeGreaterThan(0.01);
-    expect(r.value!).toBeLessThan(0.0845);
+    expect(r.value!).toBeLessThan(0.136); // the sample's current panel area
     expect(solveMinimum(p, ext3(p), area, { from: '0.001 m^2', to: '0.002 m^2' }).feasible).toBe(false);
-    expect(solveMinimum(p, ext3(p), area, { from: '0.1 m^2', to: '0.2 m^2' }).message).toMatch(/Already feasible/);
+    expect(solveMinimum(p, ext3(p), area, { from: '0.12 m^2', to: '0.2 m^2' }).message).toMatch(/Already feasible/);
     const mx = solveMinimum(p, ext3(p), { kind: 'componentValue', componentId: 'c_payload_exp', property: 'mass' }, { from: '0.1 kg', to: '3 kg' }, { requirementId: 'r_mass' }, { direction: 'max' });
     expect(mx.feasible).toBe(true);
     expect(mx.value!).toBeGreaterThan(0.6);
@@ -217,6 +217,6 @@ describe('trade studies', () => {
     const dt = performance.now() - t0;
     expect(r.points).toHaveLength(25);
     expect(r.warnings).toEqual([]);
-    expect(dt).toBeLessThan(300);
+    expect(dt).toBeLessThan(process.env.CI ? 1500 : 300); // CI runners are slower
   });
 });

@@ -105,7 +105,7 @@ describe('power budget', () => {
     close(s.energyBalanceWh, 15 - (7.5 + 4 / 0.6));
     close(s.marginPct, ((15 - (7.5 + 4 / 0.6)) / (7.5 + 4 / 0.6)) * 100);
     close(s.requiredSunlitGenerationW, (6 * 40 / 0.6 + 6 * 60 / 0.8) / 60);
-    close(s.dodPct, 20);
+    close(s.dodPct, (4 / (20 * 0.9)) * 100); // DoD = Ee/(C·n), default n = 0.9
     close(s.avgLoadW, 6);
     close(s.avgGenerationW, 9);
     expect(s.positive).toBe(true);
@@ -123,7 +123,7 @@ describe('power budget', () => {
     const hi = ev.power.perMode.find((m) => m.modeId === 'm_hi')!;
     expect(hi.orbitFraction).toBe(0);
     close(hi.continuous.eclipseEnergyWh, 20 * 40 / 60);
-    close(hi.continuous.dodPct, (20 * 40 / 60 / 20) * 100);
+    close(hi.continuous.dodPct, (20 * 40 / 60 / (20 * 0.9)) * 100);
     const req = 20 * 60 / 60 / 0.8 + 20 * 40 / 60 / 0.6;
     close(hi.continuous.marginPct, ((15 - req) / req) * 100);
     close(hi.continuous.marginW, (15 - req) * 60 / 100);
@@ -172,7 +172,7 @@ describe('power budget', () => {
     expect(eclStart.tMin).toBeCloseTo(60, 9);
     expect(eclStart.socPct).toBeCloseTo(100, 6);
     expect(eclStart.generationW).toBe(0);
-    close(pr[pr.length - 1].socPct, 80, 1e-9); // DoD 20 %
+    close(pr[pr.length - 1].socPct, 100 - (4 / (20 * 0.9)) * 100, 1e-9); // DoD = 4 Wh / (20 Wh × 0.9)
     for (const x of pr) expect(x.socPct).toBeLessThanOrEqual(100);
   });
   test('profile: power-negative scenario never recovers to 100 %', () => {

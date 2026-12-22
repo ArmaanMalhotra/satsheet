@@ -132,7 +132,6 @@ function unitFromLabel(label: string | undefined): string | undefined {
 
 export function ImportPage() {
   const { project } = useDerived();
-  const selectedId = useUi((s) => s.selectedComponentId);
   const [step, setStep] = useState<Step>(1);
   const [fileName, setFileName] = useState('');
   const [rows, setRows] = useState<Cell[][] | null>(null);
@@ -181,7 +180,7 @@ export function ImportPage() {
     return out;
   }, [rows, headerRow, overrides, choiceBy, project]);
 
-  const parentForImport = dest === 'append' ? parentId ?? selectedId ?? project.components.find((c) => c.parentId === null)?.id ?? null : null;
+  const parentForImport = dest === 'append' ? parentId ?? project.components.find((c) => c.parentId === null)?.id ?? null : null;
 
   // Target project for the import (current one, or a fresh project with the current modes/properties).
   const baseProject = useMemo<Project>(() => {

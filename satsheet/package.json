@@ -11,7 +11,9 @@
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "validation:report": "node scripts/validation-report.mjs",
+    "examples": "node scripts/generate-examples.mjs"
   },
   "dependencies": {
     "jspdf": "^4.2.1",

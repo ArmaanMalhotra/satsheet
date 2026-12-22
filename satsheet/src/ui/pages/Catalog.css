@@ -63,8 +63,11 @@
 .impact-reqs { display: flex; flex-direction: column; gap: 4px; }
 .impact-req { display: flex; align-items: center; gap: 6px; font-size: 12px; padding: 4px 6px; border: 1px solid var(--border); border-radius: var(--radius); }
 .impact-req svg { color: var(--text-3); flex: none; }
-.impact-table { border: 1px solid var(--border); border-radius: var(--radius); }
-.impact-table td { font-size: 12px; }
+.impact-table { border: 1px solid var(--border); border-radius: var(--radius); width: 100%; table-layout: fixed; }
+.impact-table th, .impact-table td { padding-left: 6px; padding-right: 6px; }
+.impact-table th:nth-child(1) { width: auto; }
+.impact-table th:nth-child(2), .impact-table th:nth-child(3), .impact-table th:nth-child(4) { width: 22%; }
+.impact-table td { font-size: 12px; overflow-wrap: anywhere; }
 .impact-table td.wrap { line-height: 1.3; }
 .delta-better { color: var(--pass); font-weight: 600; }
 .delta-worse { color: var(--fail); font-weight: 600; }

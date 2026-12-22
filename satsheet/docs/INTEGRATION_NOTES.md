@@ -206,3 +206,53 @@ Everything below is exported from `src/engine/index.ts`. I made no edits to `typ
 - Both samples now have thermal configs, component op ranges, lifetime and THM requirements.
 - The 6U sample adds a propulsion subsystem (`propulsion_sys`), the `propellant_mass` parameter, PROP-001 and three imaging `targets` (Chicago, Nairobi, São Paulo).
 - The slug `thermal` is now reserved, so the sample subsystem slug is `thermal_control`.
+
+## Link + export agent — example reports (public/examples)
+`npm run examples` (scripts/generate-examples.mjs) builds every sample from `listSamples()` and runs the real pipeline: computeOrbit (with targets) → summarizeOrbit → computeLink → evaluateProject. It creates a "PDR" baseline from the sample, applies a design change (see `DESIGN_CHANGES` in the script), then diffs and compares.
+
+It writes 12 files, which are served as static assets at `/examples/<file>`:
+- `public/examples/<id>-cdr-pack.pdf`: CDR design review data pack, including "Changes since PDR", a trade study and the verification appendix.
+- `public/examples/<id>-budgets.xlsx`: the same content as a workbook.
+- `public/examples/<id>-change-report.pdf` and `public/examples/<id>-change-report.xlsx`: design change report (PDR → CDR).
+
+The ids are `demo-3u`, `demo-6u-eo` and `estcube-1`.
+
+Other details:
+- Review metadata: CDR, `SAT-<ID>-CDR-001` (the change report gets the suffix `-DCR`), Rev A, Demo Space Co.
+- `ctx.validation` is the engine, orbit and link golden results (143/143 pass at generation).
+- Set `EXAMPLES_DATE=YYYY-MM-DD` for a fixed date.
+- Re-run the script after engine or sample changes, because the files are snapshots.
+- Suggested UI link: "Download an example CDR pack" → `/examples/demo-6u-eo-cdr-pack.pdf`.
+
+## UI agent: 3U demo fails THM-001 on first load (for the engine/samples owner)
+- With the latest thermal change (±5 K uncertainty), the 3U demo's **THM-001 (cold case) fails at -11 K margin**. Because of that, Trade studies → "Create example study" (battery 10–60 Wh) shows "Feasible range: None in range": every point fails THM-001, so the green feasible band and the "Find minimum" result never appear in the demo. On the first visit the sidebar also shows one red requirement.
+- Suggested fix, in samples only: retune the 3U thermal case (coating, heater or unit min-temperature) so it passes with margin. Then re-run `npm run examples`.
+- In the meantime the UI e2e test only asserts that failures fall as battery capacity rises, and checks for the green band only when some point is fully feasible.
+- The UI links example reports from a static list in `src/ui/lib/examples.ts`: `<id>-cdr-pack.pdf`, `-budgets.xlsx`, `-change-report.pdf` and `-change-report.xlsx` for `demo-6u-eo`, `demo-3u` and `estcube-1`. If these names change, update that file.
+
+## Engine agent — Phase 3 (groups, ESTCube-1, review fixes)
+**Reference groups**
+- RefInfo.group now uses `'thermal'` for `thermal.*`, `'lifetime'` for `orbit.lifetime` and `lifetime.*`, and `'deltav'` for `deltav.*`.
+- New ref `thermal.cold_eclipse`. `thermal.cold_case_min` now means the end-of-eclipse value minus the uncertainty.
+
+**Third sample**
+- `listSamples()[2]` is `estcube-1`, "ESTCube-1 (published design, Lätt et al. 2014)". It is a validation sample with flight-model masses and no margins.
+- It has no thermal config or data generation. Guard UI that assumes `project.thermal` exists.
+- `ESTCUBE1_PUBLISHED` (the published figures) is exported from `src/samples`.
+
+**Behaviour changes the UI may surface**
+- Power: DoD = Ee/(C·n) with `power.batteryEfficiency` (default 0.9). Every sample sets "0.9". Consider adding a field for it in the power settings.
+- Panels: `panels.areaM2` is now the **panel** area; the packing factor is the cell-covered fraction. Please label the field "Panel area".
+- Degradation: bare numbers above 0.2 are read as % with a warning.
+- Thermal:
+  - Hot dissipation defaults to the orbit-average scenario load. `hotModeId` means "force this mode continuously".
+  - Cold dissipation uses CBE loads.
+  - `coldEclipseC` is a real lumped transient. Per-component cold margins use it.
+- `compareEvaluations`: for temperature metrics, `deltaPct` = 0, so show `delta` in K.
+- Expressions: `2 m ^2` and `2 m ^ 2` are both 2 m². **Please update docs/SYNTAX.md** (I don't own it).
+- Update: when I checked again later, the 3U demo showed 14 pass / 0 fail on the Overview, so the samples owner seems to have fixed the THM-001 failure already.
+
+## Orbit agent: Phase 3 (validation)
+- **New function:** `runMissionGoldenCases()` in `src/orbit/index.ts` returns 15 real-mission `GoldenResult`s (area 'orbit', ids prefixed `mission-`) in about 0.2 s. The validation page can show them as a separate "Real missions" group.
+- **Validation report:** `npm run validation:report` writes `docs/VALIDATION.md`, using `scripts/validation-report.mjs` and a gated vitest collector. It exits non-zero if any golden case fails.
+- **CI timing:** perf tests in src/orbit allow 5× their normal time when `process.env.CI` is set.

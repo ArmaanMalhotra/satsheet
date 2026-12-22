@@ -6,17 +6,17 @@
 .prop-warnings { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
 .prop-section { margin-top: 22px; }
 .prop-section svg { color: var(--text-3); }
-.prop-grid { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(300px, 1fr); gap: 12px; align-items: start; }
+.prop-grid { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(290px, 1fr); gap: 12px; align-items: start; }
 @media (max-width: 1240px) { .prop-grid { grid-template-columns: 1fr; } }
 .prop-tbl-scroll { overflow-x: auto; }
 .prop-tbl td { height: 38px; }
 .prop-tbl tbody tr:hover td { background: transparent; }
 .prop-tbl td.strong { font-weight: 600; }
 .prop-tbl tfoot td { height: 32px; border-top: 1px solid var(--border-strong); }
-.prop-inline { min-width: 180px; height: 28px; }
+.prop-inline { min-width: 150px; height: 28px; }
 .input.prop-inline:not(:focus) { border-color: transparent; background: transparent; }
 .input.prop-inline:not(:focus):hover { border-color: var(--border); background: var(--bg-input); }
-.prop-kind { width: 150px; height: 28px; }
+.prop-kind { width: 128px; height: 28px; }
 .prop-param { display: inline-flex; align-items: center; gap: 6px; color: var(--text-3); font-size: 12px; }
 .prop-num { display: inline-flex; align-items: center; gap: 4px; }
 .prop-num .input { height: 28px; text-align: right; }
@@ -51,3 +51,4 @@
 .dc-tip { position: absolute; pointer-events: none; background: var(--bg-elev); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow-lg); padding: 6px 10px; width: 160px; font-size: 12px; }
 .dc-tip-row { display: flex; justify-content: space-between; color: var(--text-2); }
 .dc-tip-row .num { color: var(--text); }
+@media (max-width: 1560px) { .prop-grid-dv { grid-template-columns: 1fr; } .prop-grid-dv > :last-child { max-width: 640px; } }

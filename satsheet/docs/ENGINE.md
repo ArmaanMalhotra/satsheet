@@ -245,3 +245,51 @@ Tests run with `npx vitest run src/engine src/samples`. A performance test check
 - `src/samples/catalog.ts` has 62 typical CubeSat parts: mass, per-state power, data rate, op ranges and source. `applyCatalogItem` maps the parts' off/standby/nominal/peak states onto the project's modes.
 - `import.ts`: `importComponentsFromRows(rows, project)` reads spreadsheet rows (from SheetJS) with fuzzy headers, units in headers or cells, a hierarchy from a Parent/Path column or indentation, and per-mode power columns. It reports row-level errors. `exportImportTemplateRows` produces the template.
 - **Known limitation:** "1,200" is read as 1200, so locales that use a decimal comma are not supported.
+
+# Phase 3: review fixes and the real-mission sample
+
+## 18. Real-mission validation sample: ESTCube-1
+Source: Lätt et al., *Proc. Estonian Acad. Sci.* 63(2S), 200–209 (2014), doi:10.3176/proc.2014.2S.01. `src/samples/missions.test.ts` checks these figures against the paper.
+
+**Reproduced exactly (to floating-point rounding):**
+- Table 1 masses by subsystem and the **1050 g** total.
+- Table 2 mission-average power: 220 + 550 + 150 = **920 mW**, which equals our orbit-average load.
+- Every Table 2 peak line. The coincident peak is 12.29 W.
+- Array 2.4 W and battery 15.5 Wh (§3.2).
+- Payload peak 4.2 W < 6 W (§2).
+
+**Differences and assumptions (not in the paper):**
+- **Modes:** the paper gives two columns, peak and mission average. We model the average as the "baseline" mode. The scheduled modes are baseline plus the published peak lines: spin-up, imaging, E-sail, antenna deployment and "all at peak". This structure is our interpretation.
+- **Structure split:** 287 g is split into the frame (78 g, published) and the rest (209 g, by difference).
+- **ADCS power:** the paper publishes ADCS mass only for the whole subsystem, so the ADCS power lines carry no mass.
+- **Orbit:** 660 km circular at 98° (§2). The paper's 5640 s period is an assumption made for its polar-pass calculation; a 660 km circular orbit has a period of about 5860 s. No LTAN is published, so the full β range is used.
+- **Power settings:** max DoD 30 %, Xe/Xd 0.6/0.8 (SMAD values for peak-power tracking) and battery efficiency 0.9 are assumptions. The 2.4 W "minimum in direct sunlight, BOL" is used as the sunlit output, which is optimistic for a spinning cube.
+- **Link:** the ground station (Tartu, 16 dBic crossed Yagi, 400 K) and a 0 dBi monopole are assumptions. Required Eb/N0 of 13.4 dB is for non-coherent 2-FSK at BER 1e-5.
+- **Lifetime:** drag area 0.015 m² (mean projected area of a cube = surface/4), Cd 2.2, moderate solar activity. We estimate **21.3 yr** against the paper's **23 yr** (−8 %). The test tolerance is ±30 %.
+- **Not modelled:** there is no data budget, because the paper publishes no data rates (the margin shows as unlimited). There is no thermal config, because the paper says no thermal control was needed.
+- **Margins:** these are flight-model masses, so the margin policy is `none` and the system margin is 0.
+
+## 19. Changes from the independent engine review
+1. **Cold case is conservative.** Cold dissipation uses the **CBE** load of the cold mode (`coldModeId`, or else the lowest-CBE mode) × the dissipation fraction. Margins no longer warm the cold case.
+2. **Hot case does not stack worst cases.** By default it uses the scenario's time-weighted **orbit-average load including margins**. `ThermalConfig.hotModeId` forces one mode's margined load as continuous dissipation.
+3. **End-of-eclipse transient.** Heat capacity is m_CBE × 900 J/(kg·K). The model integrates m·c·dT/dt = Q_IR + Q_int + Q_heater − εσA·T⁴ (RK4, 1 s steps) over the longest eclipse (`eclipseFractionMax × period`), starting from the orbit-average cold temperature. Starting there is conservative.
+   - The result is `coldEclipseC`. Component cold margins and `thermal.cold_case_min` now use it; the new ref is `thermal.cold_eclipse`.
+   - `heater_required` is bisected so the end-of-eclipse temperature meets the highest op-min plus uncertainty.
+   - It falls back to the orbit average when mass is unavailable.
+4. **Solar-cell absorptivity is not modelled separately.** Users should enter an area-weighted *effective* α (cells: α − η ≈ 0.6). The samples do this.
+5. **Battery efficiency.** DoD = Ee/(C·n), with n from `PowerConfig.batteryEfficiency` (default 0.9; SMAD eq. 11-6). It applies to the scenario, per-mode continuous results and the SOC profile (usable capacity C·n).
+6. **Panel area.** `panels.areaM2` is the **panel** (substrate) area and the packing factor is the cell-covered fraction. The samples were rescaled: 3U 0.136 m² × 62 %, 6U 0.34 m² × 70 %.
+7. **Degradation guard.** A degradation value above 0.2 is read as a bare percentage with a warning ("1" → 1 %/yr), and ≥ 100 is an error. Values above 10 %/yr warn.
+8. **Absolute temperatures through functions:**
+   - `min`/`max` keep the degC flag when all arguments carry it; mixing degC with K is an error.
+   - `sum` follows the rules for `+`.
+   - `abs`/`round`/`ceil`/`floor` keep the flag, and so do `k × T` and `T / k` with dimensionless k.
+   - Products with other dimensions (σT⁴) are no longer absolute temperatures.
+9. **Unit exponents bind through whitespace.** `2 m ^2` and `2 m ^ 2` both mean 2 m². Write `(2 m)^2` to square the quantity. **docs/SYNTAX.md (not engine-owned) should say this.**
+10. **`compareEvaluations`.** For temperatures, `deltaPct` = 0; `delta` holds the change in K.
+11. **Sample fixes:**
+    - The 3U battery is now 2s2p with 4 × 18650 cells.
+    - ε = 0.85 with effective α. The 3U has a 1.5 W thermostat heater in the cold case and an effective radiator of 0.09 m².
+    - All 6U contact masks and link elevations are 10°.
+    - All samples set `batteryEfficiency: '0.9'`.
+    - Timing tests use relaxed limits when `process.env.CI` is set (perf 100 ms, trade study 1.5 s).

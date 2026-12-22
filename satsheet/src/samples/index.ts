@@ -195,9 +195,9 @@ function build3U(): Project {
     c('c_fasteners', 'c_structure', 'Fasteners, brackets & spacers', 'fasteners', { mass: '45 g', maturity: 'estimate' }),
 
     c('c_eps', R, 'Electrical power system', 'eps', { kind: 'subsystem' }),
-    c('c_solar_body', 'c_eps', 'Body-mounted 3U solar panel', 'solar_body', { qty: 2, mass: '135 g', maturity: 'cots', notes: '7 triple-junction cells (~29.5 % BOL) per panel.' }),
+    c('c_solar_body', 'c_eps', 'Body-mounted 3U solar panel', 'solar_body', { qty: 2, mass: '135 g', maturity: 'cots', notes: '7 triple-junction cells (30.18 cm², ~29.5 % BOL) per 0.034 m² panel → 62 % packing.' }),
     c('c_solar_deploy', 'c_eps', 'Deployable 3U solar panel', 'solar_deploy', { qty: 2, mass: '150 g', maturity: 'modified', notes: 'Hinged wing incl. hold-down & release mechanism.' }),
-    c('c_battery', 'c_eps', 'Battery pack 38.5 Wh (2s4p Li-ion)', 'battery', { mass: '310 g', maturity: 'cots', power: '0.05 W', volume: '0.2 U', op: [-20, 45], notes: '8 × 18650 cells, integrated heaters & protection. Op range: discharge −20 °C; charging limited to 0…45 °C by the pack thermostat heater.' }),
+    c('c_battery', 'c_eps', 'Battery pack 38.5 Wh (2s2p Li-ion)', 'battery', { mass: '310 g', maturity: 'cots', power: '0.05 W', volume: '0.2 U', op: [-20, 45], notes: '4 × 18650 cells (2s2p, 7.2 V × 5.35 Ah), integrated heaters & protection. Op range: discharge −20 °C; charging limited to 0…45 °C by the pack thermostat heater.' }),
     c('c_pcdu', 'c_eps', 'Power conditioning & distribution unit', 'pcdu', { mass: '100 g', maturity: 'cots', power: '0.2 W', volume: '0.15 U', op: [-40, 85], notes: 'MPPT converters, switched outputs, telemetry.' }),
 
     c('c_adcs', R, 'Attitude determination & control', 'adcs', { kind: 'subsystem' }),
@@ -346,15 +346,16 @@ function build3U(): Project {
     power: {
       arrayMode: 'panels',
       panels: {
-        areaM2: '0.0845 m^2',
+        areaM2: '0.136 m^2',
         cellEfficiency: '29.5 %',
-        packingFactor: '90 %',
+        packingFactor: '62 %',
         avgCosineFactor: '0.6',
         degradationPerYearPct: '2.75 %',
         missionYears: '2',
         solarFluxWm2: '1361 W/m^2',
       },
       batteryCapacityWh: '38.5 Wh',
+      batteryEfficiency: '0.9',
       maxDodPct: '30 %',
       eclipsePathEfficiency: '0.6',
       daylightPathEfficiency: '0.8',
@@ -362,11 +363,14 @@ function build3U(): Project {
     },
     data: { downlinkLinkId: 'l_uhf_down', usableContactFraction: '0.7', storageExpr: '4 GB' },
     thermal: {
-      absorptivity: '0.45',
-      emissivity: '0.4',
-      sunAreaM2: '0.02 m^2',
+      // α = area-weighted effective absorptivity: cells α−η ≈ 0.92−0.29 on 62 % of the face, white anodize elsewhere.
+      // ε = 0.85 (cell cover glass / black anodize). Radiating area = effective radiator (side panels partly taped).
+      absorptivity: '0.46',
+      emissivity: '0.85',
+      sunAreaM2: '0.034 m^2',
       earthAreaM2: '0.034 m^2',
-      radiatingAreaM2: '0.156 m^2',
+      radiatingAreaM2: '0.09 m^2',
+      heaterPowerW: '1.5 W',
       solarFluxHot: '1414 W/m^2',
       solarFluxCold: '1322 W/m^2',
       albedoHot: '0.35',
@@ -464,8 +468,8 @@ function build6U(): Project {
   ];
 
   const groundStations: GroundStation[] = [
-    { id: 'gs_svalbard', name: 'High-latitude station (Svalbard)', latDeg: 78.23, lonDeg: 15.39, altM: 500, minElevationDeg: 5, useForData: true },
-    { id: 'gs_punta', name: 'Southern station (Punta Arenas)', latDeg: -52.94, lonDeg: -70.85, altM: 50, minElevationDeg: 5, useForData: true },
+    { id: 'gs_svalbard', name: 'High-latitude station (Svalbard)', latDeg: 78.23, lonDeg: 15.39, altM: 500, minElevationDeg: 10, useForData: true },
+    { id: 'gs_punta', name: 'Southern station (Punta Arenas)', latDeg: -52.94, lonDeg: -70.85, altM: 50, minElevationDeg: 10, useForData: true },
     { id: 'gs_midlat', name: 'Mid-latitude station (Portugal)', latDeg: 38.7, lonDeg: -9.15, altM: 100, minElevationDeg: 10, useForData: true },
   ];
 
@@ -483,14 +487,14 @@ function build6U(): Project {
       frequencyMHz: 2245, dataRateBps: 64000, txPowerW: 1.0, txLineLossDb: 1.0, txAntennaGainDbi: 6.0,
       txPointingLossDb: 2.0, polarizationLossDb: 0.5, atmosphericLossDb: null, ionosphericLossDb: 0.1, rainLossDb: 0,
       rxAntennaGainDbi: 32.0, rxLineLossDb: 0.5, rxPointingLossDb: 0.5, systemNoiseTempK: 250,
-      requiredEbN0Db: 9.6, implementationLossDb: 2.0, elevationDeg: 5, slantRangeKmOverride: null, altitudeKmOverride: null,
+      requiredEbN0Db: 9.6, implementationLossDb: 2.0, elevationDeg: 10, slantRangeKmOverride: null, altitudeKmOverride: null,
     },
     {
       id: 'l_sband_up', slug: 'sband_uplink', name: 'S-band TT&C uplink (2050 MHz, 64 kbit/s)', direction: 'uplink',
       frequencyMHz: 2050, dataRateBps: 64000, txPowerW: 10, txLineLossDb: 1.0, txAntennaGainDbi: 32.0,
       txPointingLossDb: 0.5, polarizationLossDb: 0.5, atmosphericLossDb: null, ionosphericLossDb: 0.1, rainLossDb: 0,
       rxAntennaGainDbi: 6.0, rxLineLossDb: 1.0, rxPointingLossDb: 2.0, systemNoiseTempK: 600,
-      requiredEbN0Db: 9.6, implementationLossDb: 2.0, elevationDeg: 5, slantRangeKmOverride: null, altitudeKmOverride: null,
+      requiredEbN0Db: 9.6, implementationLossDb: 2.0, elevationDeg: 10, slantRangeKmOverride: null, altitudeKmOverride: null,
     },
   ];
 
@@ -511,10 +515,10 @@ function build6U(): Project {
       'The X-band payload downlink shall close with at least {{min_link_margin}} margin at 10° elevation.',
       { left: 'link.xband_downlink.margin', op: '>=', right: 'min_link_margin' }),
     req('r_s_down', 'SYS-006', 'S-band downlink margin',
-      'The S-band TT&C downlink shall close with at least {{min_link_margin}} margin at 5° elevation.',
+      'The S-band TT&C downlink shall close with at least {{min_link_margin}} margin at 10° elevation (the contact mask used for the data budget).',
       { left: 'link.sband_downlink.margin', op: '>=', right: 'min_link_margin' }),
     req('r_s_up', 'SYS-007', 'S-band uplink margin',
-      'The S-band TT&C uplink shall close with at least {{min_link_margin}} margin at 5° elevation.',
+      'The S-band TT&C uplink shall close with at least {{min_link_margin}} margin at 10° elevation.',
       { left: 'link.sband_uplink.margin', op: '>=', right: 'min_link_margin' }),
     req('r_data', 'SYS-008', 'Daily image downlink',
       'All imagery acquired per day ({{data.generated_per_day}}) shall be downlinked within the same day (capacity {{data.capacity_per_day}}).',
@@ -572,15 +576,16 @@ function build6U(): Project {
     power: {
       arrayMode: 'panels',
       panels: {
-        areaM2: '0.26 m^2',
+        areaM2: '0.34 m^2',
         cellEfficiency: '29.5 %',
-        packingFactor: '90 %',
+        packingFactor: '70 %',
         avgCosineFactor: '0.5',
         degradationPerYearPct: '2.75 %',
         missionYears: '3',
         solarFluxWm2: '1361 W/m^2',
       },
       batteryCapacityWh: '77 Wh',
+      batteryEfficiency: '0.9',
       maxDodPct: '25 %',
       eclipsePathEfficiency: '0.6',
       daylightPathEfficiency: '0.8',
@@ -588,11 +593,12 @@ function build6U(): Project {
     },
     data: { downlinkLinkId: 'l_xband', usableContactFraction: '0.8', storageExpr: '256 GB' },
     thermal: {
-      absorptivity: '0.3',
-      emissivity: '0.45',
-      sunAreaM2: '0.034 m^2',
+      // Body mostly cell-covered: effective α ≈ α_cell − η ≈ 0.6; ε = 0.85. Effective radiator 0.2 m² (rest under MLI).
+      absorptivity: '0.6',
+      emissivity: '0.85',
+      sunAreaM2: '0.068 m^2',
       earthAreaM2: '0.068 m^2',
-      radiatingAreaM2: '0.244 m^2',
+      radiatingAreaM2: '0.2 m^2',
       solarFluxHot: '1414 W/m^2',
       solarFluxCold: '1322 W/m^2',
       albedoHot: '0.35',
@@ -765,6 +771,7 @@ function buildESTCube1(): Project {
       arrayMode: 'direct',
       sunlitGenerationW: `${P.arrayMinW} W`,
       batteryCapacityWh: `${P.batteryWh} Wh`,
+      batteryEfficiency: '0.9',
       maxDodPct: '30 %',
       eclipsePathEfficiency: '0.6',
       daylightPathEfficiency: '0.8',

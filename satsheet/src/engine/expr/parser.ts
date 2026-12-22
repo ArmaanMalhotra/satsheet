@@ -263,16 +263,17 @@ class Parser {
     this.next();
     let unit = t.text;
     const endOfUnit = () => {
-      // optional exponent ^n / ^-n directly attached
+      // optional integer exponent ^n / ^-n. It binds to the unit even with spaces ("2 m ^ 2" = 2 m²),
+      // because a unit suffix binds tighter than any operator. Use parentheses for (2 m)^2.
       const c = this.peek();
-      if (this.isOp(c, '^') && !c.spaceBefore) {
+      if (this.isOp(c, '^')) {
         const n1 = this.peek(1);
         const n2 = this.peek(2);
-        if (n1.type === 'num' && !n1.spaceBefore && /^\d+$/.test(n1.text)) {
+        if (n1.type === 'num' && /^\d+$/.test(n1.text)) {
           this.next();
           this.next();
           unit += '^' + n1.text;
-        } else if (this.isOp(n1, '-') && !n1.spaceBefore && n2.type === 'num' && !n2.spaceBefore && /^\d+$/.test(n2.text)) {
+        } else if (this.isOp(n1, '-') && n2.type === 'num' && !n2.spaceBefore && /^\d+$/.test(n2.text)) {
           this.next();
           this.next();
           this.next();

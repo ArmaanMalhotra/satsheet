@@ -1,0 +1,39 @@
+{
+  "id": "mission-contact",
+  "description": "Ground-station contact predicted by a university CubeSat team (InnoCube, Braunschweig station, 5° mask, STK) vs Satsheet over 14 days. Tolerances were fixed before computing: ±15 % on contact min/day and ±10 % on mean pass length, because the paper does not state the epoch, RAAN, window length or exact station longitude.",
+  "station": { "id": "bs", "name": "Braunschweig", "latDeg": 52.26, "lonDeg": 10.52, "altM": 80, "minElevationDeg": 5 },
+  "cases": [
+    {
+      "id": "innocube-iss-minday", "mission": "InnoCube", "title": "ISS orbit (~420 km, 51.6°): contact per day at Braunschweig",
+      "source": "Grzesik et al., Aerospace 8(5):127 (2021), §2.2: station 'in Braunschweig, which is at a latitude of 52.26° North', mask 5°: 'The lower ISS orbit reaches 7.3 min per pass and 38 min per day.' https://www.mdpi.com/2226-4310/8/5/127",
+      "quantity": "Contact time per day", "published": 38, "unit": "min/day", "tolerance": 5.7, "metric": "contactMinPerDay",
+      "altitudeKm": 420, "inclinationDeg": 51.6,
+      "notes": "STK prediction (not measured). Longitude 10.52° E is Braunschweig city centre (paper gives latitude only)."
+    },
+    {
+      "id": "innocube-iss-pass", "mission": "InnoCube", "title": "ISS orbit: mean pass length",
+      "source": "Grzesik et al. (2021) §2.2: '7.3 min per pass'.", "quantity": "Mean pass duration", "published": 7.3, "unit": "min", "tolerance": 0.73, "metric": "meanPassMin",
+      "altitudeKm": 420, "inclinationDeg": 51.6, "notes": "STK prediction, 5° mask."
+    },
+    {
+      "id": "innocube-53-minday", "mission": "InnoCube", "title": "550 km, 53°: contact per day",
+      "source": "Grzesik et al. (2021) §2.2: 'averaging 9.1 min per pass with a contact time per day of 53 min.'", "quantity": "Contact time per day", "published": 53, "unit": "min/day", "tolerance": 7.95, "metric": "contactMinPerDay",
+      "altitudeKm": 550, "inclinationDeg": 53, "notes": "STK prediction, 5° mask."
+    },
+    {
+      "id": "innocube-53-pass", "mission": "InnoCube", "title": "550 km, 53°: mean pass length",
+      "source": "Grzesik et al. (2021) §2.2: '9.1 min per pass'.", "quantity": "Mean pass duration", "published": 9.1, "unit": "min", "tolerance": 0.91, "metric": "meanPassMin",
+      "altitudeKm": 550, "inclinationDeg": 53, "notes": "STK prediction, 5° mask."
+    },
+    {
+      "id": "innocube-sso-minday", "mission": "InnoCube", "title": "550 km SSO: contact per day",
+      "source": "Grzesik et al. (2021) §2.2: 'reaches an average 8 min per pass and 45 min per day'.", "quantity": "Contact time per day", "published": 45, "unit": "min/day", "tolerance": 6.75, "metric": "contactMinPerDay",
+      "altitudeKm": 550, "ssoLtanHours": 10.5, "notes": "STK prediction, 5° mask. LTAN not given; 10:30 assumed (contact statistics at a fixed station barely depend on LTAN)."
+    },
+    {
+      "id": "innocube-sso-pass", "mission": "InnoCube", "title": "550 km SSO: mean pass length",
+      "source": "Grzesik et al. (2021) §2.2: 'an average 8 min per pass'.", "quantity": "Mean pass duration", "published": 8, "unit": "min", "tolerance": 0.8, "metric": "meanPassMin",
+      "altitudeKm": 550, "ssoLtanHours": 10.5, "notes": "STK prediction, 5° mask."
+    }
+  ]
+}

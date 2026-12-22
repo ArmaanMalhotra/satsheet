@@ -19,7 +19,9 @@ export function statusChange(before: CheckStatus, after: CheckStatus): 'improved
 /** Metric delta converted to display units (same factor for before, after and Δ). */
 export function displayMetric(m: MetricDelta): { before: number | null; after: number | null; delta: number | null; unit: string; decimals: number } {
   const ref = Math.max(Math.abs(m.before), Math.abs(m.after));
-  const c = conversionFor(m.unit, m.displayUnit, ref);
+  // Link margins are stored as plain dB numbers; label them.
+  const unit = !m.unit && !m.displayUnit && /^link\.[a-z0-9_]+\.(margin|ebn0|eirp)$/.test(m.ref) ? 'dB' : m.unit;
+  const c = conversionFor(unit, m.displayUnit, ref);
   const before = applyConversion(m.before, c);
   const after = applyConversion(m.after, c);
   const delta = applyConversion(m.delta, c, true);

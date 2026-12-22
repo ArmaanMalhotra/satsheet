@@ -360,9 +360,9 @@ export interface PowerConfig {
   /** Orbit-average array output while in sunlight, end of life (expression, W). */
   sunlitGenerationW?: string;
   panels?: {
-    areaM2: string;              // total cell area, m^2
+    areaM2: string;              // total PANEL (substrate) area, m^2; packingFactor is applied on top
     cellEfficiency: string;      // e.g. "29.5 %"
-    packingFactor: string;       // e.g. "85 %"
+    packingFactor: string;       // fraction of panel area covered by cells, e.g. "85 %"
     avgCosineFactor: string;     // orbit-average projection factor for the attitude mode, e.g. "0.35"
     degradationPerYearPct: string; // e.g. "2.75 %"
     missionYears: string;        // e.g. "2"
@@ -644,9 +644,9 @@ export interface ThermalConfig {
   albedoCold: string;            // "0.25"
   earthIrHot: string;            // "258 W/m^2"
   earthIrCold: string;           // "216 W/m^2"
-  /** Mode whose load is the hot-case internal dissipation (default: highest load mode). */
+  /** Force this mode's margined load as continuous hot-case dissipation (default: orbit-average scenario load incl. margins). */
   hotModeId?: Id;
-  /** Mode whose load is the cold-case internal dissipation (default: lowest load mode, e.g. safe). */
+  /** Mode whose CBE load (no margins) is the cold-case internal dissipation (default: lowest-CBE-load mode, e.g. safe). */
   coldModeId?: Id;
   /** Fraction of electrical load dissipated as heat inside the spacecraft (rest radiated by antennas etc.), e.g. "0.9". */
   dissipationFraction: string;

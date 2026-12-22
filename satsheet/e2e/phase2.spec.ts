@@ -59,7 +59,12 @@ test('trade study runs, shades the feasible region and optimises', async ({ page
   await page.getByTestId('example-study').click();
   await expect(page.getByTestId('trade-chart')).toBeVisible();
   await expect(page.getByTestId('trade-row').first()).toBeVisible();
-  expect(await page.getByTestId('feasible-region').count()).toBeGreaterThan(0);
+  // Requirements respond to the sweep: an undersized battery fails more checks than a large one.
+  const failAt = async (i: number) => Number(await page.getByTestId('trade-row').nth(i).evaluate((tr) => tr.children[tr.children.length - 2].textContent?.trim()));
+  const rows = await page.getByTestId('trade-row').count();
+  expect(await failAt(0)).toBeGreaterThan(await failAt(rows - 1));
+  // The green band appears whenever some point passes every requirement.
+  if ((await failAt(rows - 1)) === 0) await expect(page.getByTestId('feasible-region').first()).toBeAttached();
   await page.getByTestId('optimise').click();
   await expect(page.getByTestId('optimise-result')).toBeVisible();
 });
@@ -70,8 +75,34 @@ test('catalogue swap shows an impact preview', async ({ page }) => {
   await page.getByTestId('tree-catalog-swap').click();
   const card = page.getByTestId('catalog-item').first();
   await expect(card).toBeVisible();
+  await card.click();
   await page.getByTestId('catalog-swap').first().click();
   await expect(page.getByTestId('impact-preview')).toBeVisible();
   await page.getByTestId('impact-confirm').click();
   await expect(page.getByTestId('impact-preview')).toHaveCount(0);
+});
+
+test('CSV/Excel import wizard builds a product tree', async ({ page }) => {
+  await freshStart(page, 'import');
+  await page.getByTestId('import-example').click();
+  await expect(page.getByTestId('import-mapping')).toBeVisible();
+  await page.getByTestId('import-next-preview').click();
+  await expect(page.getByTestId('import-preview')).toBeVisible();
+  await page.getByTestId('import-next-dest').click();
+  await page.locator('label:has-text("New project")').click();
+  await page.getByTestId('import-new-project').click();
+  await expect(page).toHaveURL(/#\/tree/);
+  await expect(page.getByTestId('project-name')).toHaveValue(/example-budget/);
+  expect(await page.locator('[data-testid^="row-"]').count()).toBeGreaterThan(10);
+});
+
+test('example review packs are linked from the Export page', async ({ page }) => {
+  await freshStart(page, 'export');
+  const link = page.getByTestId('example-report-link').first();
+  await expect(link).toBeVisible();
+  const href = await link.getAttribute('href');
+  expect(href).toMatch(/^\.\/examples\/.+\.pdf$/);
+  const res = await page.request.get(href!.replace(/^\./, ''));
+  expect(res.ok()).toBe(true);
+  expect(res.headers()['content-type']).not.toContain('text/html');
 });

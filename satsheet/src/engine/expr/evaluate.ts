@@ -87,11 +87,18 @@ function evalBinary(n: Extract<Node, { type: 'binary' }>, resolve: RefResolver):
       sameDims(a, b, 'subtract', n.pos);
       if (b.abs && !a.abs) throw new ExprError('Cannot subtract an absolute temperature from a temperature difference', n.pos);
       return a.abs && !b.abs ? { v: a.v - b.v, d: a.d, abs: true } : { v: a.v - b.v, d: a.d };
-    case '*':
-      return { v: a.v * b.v, d: dimMul(a.d, b.d) };
-    case '/':
+    case '*': {
+      // Scaling an absolute temperature by a pure number keeps it absolute (2 × 300 K = 600 K);
+      // any other product (e.g. σ·T⁴) has a different dimension and is no longer a temperature.
+      const keep = (a.abs && isDimless(b.d)) || (b.abs && isDimless(a.d));
+      if (a.abs && b.abs) return { v: a.v * b.v, d: dimMul(a.d, b.d) };
+      return keep ? { v: a.v * b.v, d: dimMul(a.d, b.d), abs: true } : { v: a.v * b.v, d: dimMul(a.d, b.d) };
+    }
+    case '/': {
       if (b.v === 0) throw new ExprError('Division by zero', n.pos);
-      return { v: check(a.v / b.v, n.pos, 'Result'), d: dimDiv(a.d, b.d) };
+      const v = check(a.v / b.v, n.pos, 'Result');
+      return a.abs && !b.abs && isDimless(b.d) ? { v, d: dimDiv(a.d, b.d), abs: true } : { v, d: dimDiv(a.d, b.d) };
+    }
     case '^': {
       if (!isDimless(b.d)) throw new ExprError(`Exponent must be dimensionless, got ${fmtDim(b.d)}`, n.pos);
       const nd = dimPow(a.d, b.v);
@@ -147,7 +154,9 @@ function evalCall(n: Extract<Node, { type: 'call' }>, resolve: RefResolver): Qua
     arity(n, 1, 1);
     const a = ev(0);
     const x = needDimless ? requireDimless(a, n.name, n.pos) : a.v;
-    return { v: check(f(x), n.pos, `${n.name}()`), d: needDimless ? DIMLESS : a.d };
+    const v = check(f(x), n.pos, `${n.name}()`);
+    if (needDimless) return { v, d: DIMLESS };
+    return a.abs ? { v, d: a.d, abs: true } : { v, d: a.d };
   };
   switch (n.name) {
     case 'min':
@@ -158,7 +167,15 @@ function evalCall(n: Extract<Node, { type: 'call' }>, resolve: RefResolver): Qua
       for (const q of qs) sameDims(qs[0], q, n.name === 'sum' ? 'add' : 'compare', n.pos);
       const vs = qs.map((q) => q.v);
       const v = n.name === 'min' ? Math.min(...vs) : n.name === 'max' ? Math.max(...vs) : vs.reduce((s, x) => s + x, 0);
-      return { v, d: qs[0].d };
+      const nAbs = qs.filter((q) => q.abs).length;
+      if (n.name === 'sum') {
+        if (nAbs > 1) throw new ExprError('sum() cannot add two absolute temperatures (degC); use K for differences', n.pos);
+        return nAbs === 1 ? { v, d: qs[0].d, abs: true } : { v, d: qs[0].d };
+      }
+      if (nAbs > 0 && nAbs < qs.length) {
+        throw new ExprError(`${n.name}() mixes absolute temperatures (degC) with temperature differences (K)`, n.pos);
+      }
+      return nAbs > 0 ? { v, d: qs[0].d, abs: true } : { v, d: qs[0].d };
     }
     case 'abs':
       return unary(Math.abs, false);
@@ -175,7 +192,7 @@ function evalCall(n: Extract<Node, { type: 'call' }>, resolve: RefResolver): Qua
         if (!Number.isInteger(digits)) throw new ExprError('round() digits must be an integer', n.pos);
       }
       const f = Math.pow(10, digits);
-      return { v: Math.round(a.v * f) / f, d: a.d };
+      return a.abs ? { v: Math.round(a.v * f) / f, d: a.d, abs: true } : { v: Math.round(a.v * f) / f, d: a.d };
     }
     case 'sqrt': {
       arity(n, 1, 1);

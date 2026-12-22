@@ -197,3 +197,35 @@ returns a `LifetimeResult`. `lifetimeRange(...)` returns `{ low, moderate, high 
 - TLE/OMM specs are converted to their SGP4 mean elements
 
 **Speed:** 20 altitudes with one station and lifetimes take about 120 ms in Node. The test limit is 1 s.
+
+## Phase 3: real-mission validation
+
+`runMissionGoldenCases()` checks the tool against published numbers from flown small satellites. The cases live in `validation/golden/mission-*.json` and the tests in `missions.test.ts`. Every case carries its citation, our inputs, the published value, our value, and a tolerance that was fixed before computing and is justified in its notes.
+
+| Mission / source | Quantity | Published | Satsheet | Tolerance |
+|---|---|---|---|---|
+| BIRDS-4 TSURU, on-orbit, 416.86 km, β = 0° | eclipse | 36 min | 36.04 min | ±1 min |
+| BIRDS-4 TSURU, on-orbit | sunlit | 56.33 min | 56.87 min | ±1 min |
+| BIRDS simulation, β = 30° / 73° | eclipse | 35 / 0 min | 34.34 / 0 min | ±1 / 0 min |
+| MinXSS-1 test profile, 400 km, β = 0° / 76° | eclipse | 38 / 0 min | 36.11 / 0 min | ±2 / 0 min (weak reference: conservatively rounded test profile) |
+| InnoCube, 550 km SSO (STK) | eclipse | 2120 s | 2137 s (β = 0°, upper bound) | ±30 s |
+| InnoCube, Braunschweig 5° mask (STK): ISS orbit / 550 km 53° / 550 km SSO | contact | 38 / 53 / 45 min/day | 39.4 / 52.4 / 43.5 min/day | ±15% |
+| Same, mean pass length | pass | 7.3 / 9.1 / 8.0 min | 7.26 / 8.95 / 7.52 min | ±10% |
+| MinXSS-1, 411 km (2016-05-16) → decay (2017-05-05) | lifetime | 0.97 yr | 0.50 yr at moderate activity (band 0.21–2.05 yr) | ×2 |
+| QBEE50-LTU-OC (SE01), about 405 km (2017-05-17) → decay (2019-02-26) | lifetime | 1.78 yr | 1.39 yr at low activity (band 0.15–1.39 yr) | ×2 |
+
+**Honest findings from the decay cases**
+- **QBEE50** lived about 28% *longer* than even our low-activity estimate, so it falls outside the low–high band. Likely causes are the unknown real deployment altitude and drag area, and how deep the 2018–19 solar minimum was.
+- **MinXSS-1's** "moderate" estimate is about 2× short, right at the edge of the factor-2 criterion. Its observed lifetime still sits inside our band.
+
+**Link budgets:** no new published CubeSat budget with every term listed was found. The NEUTRON-1 AMSAT/IARU budget is covered by the link module's golden cases.
+
+**Real element sets in the Skyfield cross-check:**
+- ISS
+- CUTE-1 (CO-55), as a TLE
+- QB50P1, as an OMM
+- KNACKSAT-2, as an OMM; it is decaying fast at about 270 km, which exercises SGP4 drag
+
+These were fetched once from CelesTrak on 2026-12-21/22 and frozen. All of them agree within the same tolerances as the synthetic cases.
+
+**Report:** `npm run validation:report` regenerates `docs/VALIDATION.md` from every golden case (engine, orbit, link, missions) plus the full test results. The collector is `src/orbit/validation-collect.test.ts`; it is skipped unless `SATSHEET_VALIDATION_OUT` is set.

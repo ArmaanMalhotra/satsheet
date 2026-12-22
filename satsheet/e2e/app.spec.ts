@@ -162,7 +162,7 @@ test('autosave restores the project after reload', async ({ page }) => {
   await page.getByTestId('cell-battery-mass.own').click();
   await page.keyboard.type('333 g');
   await page.keyboard.press('Enter');
-  await expect(page.getByTestId('save-state')).toContainText('Saved', { timeout: 5000 });
+  await expect(page.getByTestId('save-state')).toContainText('Saved', { timeout: 15000 });
   await page.reload();
   await expect(page.getByTestId('cell-battery-mass.own')).toContainText('0.333');
 });

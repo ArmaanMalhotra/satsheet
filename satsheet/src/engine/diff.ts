@@ -299,7 +299,8 @@ function delta(a: RefInfo, b: RefInfo): MetricDelta {
     before: a.si,
     after: b.si,
     delta: d,
-    deltaPct: a.si !== 0 ? (d / Math.abs(a.si)) * 100 : 0,
+    // Temperatures: % of kelvin is meaningless, so deltaPct is 0 and `delta` (K) is the change.
+    deltaPct: b.unit === 'K' ? 0 : a.si !== 0 ? (d / Math.abs(a.si)) * 100 : 0,
   };
   if (b.displayUnit) m.displayUnit = b.displayUnit;
   return m;

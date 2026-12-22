@@ -63,6 +63,31 @@ export interface ThermalInputs {
   components: { componentId: string; name: string; opMinC?: number; opMaxC?: number }[];
   hotModeName?: string;
   coldModeName?: string;
+  /** Lumped heat capacity m·c (J/K). With eclipseDurationS, enables the end-of-eclipse transient. */
+  heatCapacityJK?: number;
+  /** Longest eclipse (s) for the cold-case transient. */
+  eclipseDurationS?: number;
+}
+
+/**
+ * Lumped single-node cooling through one eclipse: m·c·dT/dt = Q_in − ε·σ·A·T⁴, starting at the
+ * orbit-average cold temperature (an approximation: the real eclipse-entry temperature is higher,
+ * so this end-of-eclipse value is conservative). RK4, 1-second steps (at most 20 000).
+ */
+export function eclipseCooldownK(t0K: number, qInW: number, emissivity: number, radiatingAreaM2: number, heatCapacityJK: number, durationS: number): number {
+  if (!(heatCapacityJK > 0) || !(durationS > 0) || !Number.isFinite(t0K)) return t0K;
+  const f = (T: number) => (qInW - emissivity * STEFAN_BOLTZMANN * radiatingAreaM2 * Math.pow(Math.max(T, 0), 4)) / heatCapacityJK;
+  const n = Math.min(20000, Math.max(10, Math.ceil(durationS)));
+  const h = durationS / n;
+  let T = t0K;
+  for (let i = 0; i < n; i++) {
+    const k1 = f(T);
+    const k2 = f(T + (h / 2) * k1);
+    const k3 = f(T + (h / 2) * k2);
+    const k4 = f(T + h * k3);
+    T += (h / 6) * (k1 + 2 * k2 + 2 * k3 + k4);
+  }
+  return Number.isFinite(T) ? T : t0K;
 }
 
 export function environmentalHeatW(inp: ThermalInputs, c: ThermalCaseInputs): { sun: number; albedo: number; ir: number } {
@@ -87,6 +112,13 @@ export function computeThermal(inp: ThermalInputs): ThermalBudget {
   const hotC = tHot - ZERO_CELSIUS_K;
   const coldC = tCold - ZERO_CELSIUS_K;
   const u = inp.uncertaintyC;
+  // End-of-eclipse transient: in eclipse only Earth IR, internal dissipation and heaters heat the node.
+  let coldEclipseC = coldC;
+  const transient = !!(inp.heatCapacityJK && inp.heatCapacityJK > 0 && inp.eclipseDurationS && inp.eclipseDurationS > 0);
+  if (transient) {
+    const qEcl = envCold.ir + inp.cold.internalW + inp.heaterAvailableW;
+    coldEclipseC = Math.min(coldC, eclipseCooldownK(tCold, qEcl, inp.emissivity, inp.radiatingAreaM2, inp.heatCapacityJK!, inp.eclipseDurationS!) - ZERO_CELSIUS_K);
+  }
   if (inp.heaterAvailableW > 0) warnings.push(`Cold case includes ${inp.heaterAvailableW.toFixed(2)} W of heater power.`);
 
   // Heater needed (from the no-heater cold case) so cold − uncertainty ≥ highest op-min.
@@ -95,12 +127,30 @@ export function computeThermal(inp: ThermalInputs): ThermalBudget {
   if (opMins.length) {
     const targetK = Math.max(...opMins) + u + ZERO_CELSIUS_K;
     heaterRequiredW = Math.max(0, radiatedPowerW(targetK, inp.emissivity, inp.radiatingAreaM2) - qColdNoHeater);
+    if (transient) {
+      // Smallest heater (bisection) that keeps the end-of-eclipse temperature at the target.
+      const endK = (hW: number) => {
+        const t0 = equilibriumTempK(qColdNoHeater + hW, inp.emissivity, inp.radiatingAreaM2);
+        return eclipseCooldownK(t0, envCold.ir + inp.cold.internalW + hW, inp.emissivity, inp.radiatingAreaM2, inp.heatCapacityJK!, inp.eclipseDurationS!);
+      };
+      if (endK(heaterRequiredW) < targetK) {
+        let lo = heaterRequiredW;
+        let hi = Math.max(1, heaterRequiredW * 2);
+        for (let i = 0; i < 40 && endK(hi) < targetK; i++) hi *= 2;
+        for (let i = 0; i < 40; i++) {
+          const mid = (lo + hi) / 2;
+          if (endK(mid) < targetK) lo = mid;
+          else hi = mid;
+        }
+        heaterRequiredW = hi;
+      }
+    }
     if (inp.heaterAvailableW > 0 && inp.heaterAvailableW + 1e-9 < heaterRequiredW) {
       warnings.push(`Available heater power ${inp.heaterAvailableW.toFixed(2)} W is less than the ${heaterRequiredW.toFixed(2)} W required.`);
     }
   }
 
-  const predictedMinC = coldC - u;
+  const predictedMinC = coldEclipseC - u;
   const predictedMaxC = hotC + u;
   const perComponent: ThermalBudget['perComponent'] = [];
   for (const c of inp.components) {
@@ -132,12 +182,14 @@ export function computeThermal(inp: ThermalInputs): ThermalBudget {
     `Single-node orbit-average balance (Gilmore 2002 / SMAD §11.5): Q_sun=α·S·A_sun·(1−fe), ` +
     `Q_alb=α·S·a·A_earth·F·(1−fe), Q_IR=ε·q_IR·A_earth·F, F=(R/(R+h))²=${earthViewFactor(inp.altitudeKm).toFixed(3)}; ` +
     `hot: fe=${inp.hot.eclipseFraction.toFixed(3)}${inp.hotModeName ? `, mode "${inp.hotModeName}"` : ''}; ` +
-    `cold: fe=${inp.cold.eclipseFraction.toFixed(3)}${inp.coldModeName ? `, mode "${inp.coldModeName}"` : ''}; ±${u} °C uncertainty.`;
+    `cold: fe=${inp.cold.eclipseFraction.toFixed(3)}${inp.coldModeName ? `, mode "${inp.coldModeName}"` : ''}` +
+    (transient ? `; end-of-eclipse transient with m·c=${inp.heatCapacityJK!.toFixed(0)} J/K over ${(inp.eclipseDurationS! / 60).toFixed(1)} min` : '; no transient (cold minimum = orbit average)') +
+    `; ±${u} °C uncertainty.`;
 
   return {
     hotCaseC: hotC,
     coldCaseC: coldC,
-    coldEclipseC: coldC,
+    coldEclipseC,
     uncertaintyC: u,
     hotDissipationW: inp.hot.internalW,
     coldDissipationW: inp.cold.internalW,

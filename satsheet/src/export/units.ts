@@ -66,11 +66,10 @@ const UNIT_DECIMALS: Record<string, number> = {
   dB: 2, dBW: 2, dBm: 1, dBi: 2, 'dB/K': 2, 'dB-Hz': 2, dBHz: 2,
   kg: 3, g: 1, t: 3,
   W: 2, mW: 0, kW: 3,
-  Wh: 1, kWh: 3, J: 0, kJ: 1,
+  Wh: 2, kWh: 3, J: 0, kJ: 1,
   km: 1, m: 2, 'm/s': 2, 'km/s': 3,
   min: 1, h: 1, d: 2, s: 0, years: 2, yr: 2,
-  'bit/s': 0, 'kbit/s': 1, 'Mbit/s': 2,
-  bit: 0, kbit: 1, Mbit: 1, Gbit: 2, B: 0, kB: 1, MB: 1, GB: 2,
+  'bit/s': 0, bit: 0, B: 0,
 };
 
 /** Decimals giving 3 significant figures (0..3 decimals) for a magnitude. */

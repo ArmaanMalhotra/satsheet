@@ -364,7 +364,10 @@ export function buildTradeStudies(ctx: ReportContext): Section | null {
       return { ref: o, conv: conversionFor(u, asPct ? '%' : undefined, mx), mx };
     });
     const unitLabel = (u: string) => (u ? ` (${u})` : '');
-    const inDec = decimalsForQuantity(inConv.unit, pts.map((p) => applyConversion(p.input, inConv)));
+    const inVals = pts.map((p) => applyConversion(p.input, inConv));
+    // Sweep inputs are usually round numbers (20, 30, ... Wh): show them without trailing zeros.
+    const allInts = inVals.every((v) => v === null || Math.abs(v - Math.round(v)) < 1e-9);
+    const inDec = allInts ? 0 : decimalsForQuantity(inConv.unit, inVals);
     tables.push({
       id: `trade_${study.id}`,
       title: `${study.name}: varying ${variableLabel(study, ctx)} from ${study.range.from} to ${study.range.to}`,

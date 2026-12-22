@@ -1,0 +1,48 @@
+{
+  "id": "mission-eclipse",
+  "description": "Eclipse durations published by real small-satellite teams, compared with Satsheet's closed-form (cylindrical, spherical Earth) eclipse at the same altitude and beta angle.",
+  "cases": [
+    {
+      "id": "tsuru-beta0-eclipse", "mission": "BIRDS-4 TSURU (Kyutech 1U)", "title": "on-orbit eclipse at β = 0°, 416.86 km / 51.64°",
+      "source": "H. R. Shrestha, 'Power Budget for 1U Satellite, BIRDS, EPS', LaSEINE, Kyushu Institute of Technology (2022-05-14), slide 13 (TSURU on-orbit data, 2021-03-29: 'Beta angle = 0 deg. Eclipse time = 36 min.') and slide 24 (orbit: 416.86 km, 51.6444 deg). https://birds-project.com/open-source/pdf/Power-Budget-Analysis-for-1U-satellit20220514.pdf",
+      "quantity": "Eclipse duration", "published": 36, "unit": "min", "tolerance": 1.0, "method": "analytic", "altitudeKm": 416.86, "betaDeg": 0,
+      "notes": "Measured on orbit (from solar-panel telemetry) and reported in whole minutes, so ±1 min covers the rounding plus penumbra (≈ ±10 s) and atmospheric dimming."
+    },
+    {
+      "id": "tsuru-beta0-sunlit", "mission": "BIRDS-4 TSURU (Kyutech 1U)", "title": "on-orbit sunlit time at β = 0°",
+      "source": "Shrestha (2022) slide 13: 'At 0 deg Beta angle, sunlit period is at 3,380 seconds (~56.3333 min.)'. https://birds-project.com/open-source/pdf/Power-Budget-Analysis-for-1U-satellit20220514.pdf",
+      "quantity": "Sunlit duration (period − eclipse)", "published": 56.3333, "unit": "min", "tolerance": 1.0, "method": "analytic-sunlit", "altitudeKm": 416.86, "betaDeg": 0,
+      "notes": "Measured sunlit time is shorter than geometric because panel output falls before geometric shadow entry (atmospheric absorption/refraction near the terminator), which Satsheet does not model; ±1 min (≈2 %) tolerance."
+    },
+    {
+      "id": "birds-sim-beta30", "mission": "BIRDS (Kyutech 1U)", "title": "design simulation, ISS orbit, β = 30°",
+      "source": "Shrestha (2022) slide 8 (MATLAB simulation, 'Reference: ISS'): 'Beta angle = 30 deg. Eclipse time = 35 min.' https://birds-project.com/open-source/pdf/Power-Budget-Analysis-for-1U-satellit20220514.pdf",
+      "quantity": "Eclipse duration", "published": 35, "unit": "min", "tolerance": 1.0, "method": "analytic", "altitudeKm": 416.86, "betaDeg": 30,
+      "notes": "Whole-minute value from the team's simulation; ISS altitude taken as the 416.86 km on slide 24."
+    },
+    {
+      "id": "birds-sim-beta73", "mission": "BIRDS (Kyutech 1U)", "title": "design simulation, ISS orbit, β = 73° (full sun)",
+      "source": "Shrestha (2022) slide 8: 'Beta angle = 73 deg. Eclipse time = 0 min.'",
+      "quantity": "Eclipse duration", "published": 0, "unit": "min", "tolerance": 0, "method": "analytic", "altitudeKm": 416.86, "betaDeg": 73,
+      "notes": "β* = asin(R/(R+h)) = 69.9° at 416.86 km, so any β above it has no eclipse; must be exactly 0."
+    },
+    {
+      "id": "minxss-beta0", "mission": "MinXSS-1 (CU Boulder/LASP 3U)", "title": "mission-simulation test profile, 400 km, β = 0°",
+      "source": "J. P. Mason & T. N. Woods, 'Miniature X-Ray Solar Spectrometer (MinXSS) – A Science-Oriented, University 3U CubeSat', arXiv:1508.05354, p. 26: 'The total orbit period was 93 minutes and the three eclipse periods were 28 minutes (average β), 38 minutes (β = 0º), and 0 minutes (β > 76º)'; orbit 'approximately circular at 400 km with an inclination of 51.65º' (pp. 9–10). https://arxiv.org/pdf/1508.05354",
+      "quantity": "Eclipse duration", "published": 38, "unit": "min", "tolerance": 2.0, "method": "analytic", "altitudeKm": 400, "betaDeg": 0,
+      "notes": "WEAK reference: these are the inputs of a 100-hour ground EPS test, rounded to whole minutes and rounded up (they also use a 93-min period vs 92.56 min for 400 km). Satsheet's geometric value is ~1.9 min shorter; the 2-min tolerance accepts that the test profile was conservative. Not used to tune anything."
+    },
+    {
+      "id": "minxss-beta76", "mission": "MinXSS-1 (CU Boulder/LASP 3U)", "title": "test profile, β > 76° (full sun)",
+      "source": "Mason & Woods, arXiv:1508.05354, p. 26 ('0 minutes (β > 76º)').",
+      "quantity": "Eclipse duration", "published": 0, "unit": "min", "tolerance": 0, "method": "analytic", "altitudeKm": 400, "betaDeg": 76,
+      "notes": "β* = 70.2° at 400 km, so β = 76° must give exactly 0."
+    },
+    {
+      "id": "innocube-sso550", "mission": "InnoCube (TU Berlin / Würzburg)", "title": "550 km SSO, STK eclipse (worst case for any LTAN)",
+      "source": "B. Grzesik et al., 'InnoCube—A Wireless Satellite Platform to Demonstrate Innovative Technologies', Aerospace 8(5):127 (2021), §2.3: 'In this orbit the time of sunlight is 3585 s, the time of eclipse is 2120 s according to a Systems Tool Kit (STK) analysis.' https://www.mdpi.com/2226-4310/8/5/127",
+      "quantity": "Eclipse duration", "published": 2120, "unit": "s", "tolerance": 30, "method": "analytic", "altitudeKm": 550, "betaDeg": 0, "outputUnit": "s",
+      "notes": "The paper gives no LTAN, so we compare with Satsheet's β = 0° (maximum) eclipse, which should be close to and not much below STK's. STK's period here is 95.08 min (3585 + 2120 s) vs 95.65 min Keplerian: scaling our 2137 s by that ratio gives ≈ 2124 s. Tolerance 30 s (1.4 %) covers the unknown β (a few degrees) and the period definition."
+    }
+  ]
+}

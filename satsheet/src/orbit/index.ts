@@ -7,6 +7,7 @@ import { computeOrbitImpl, type ComputeOrbitOptions } from './compute';
 import { validateOrbitSpecImpl } from './validate';
 import { fetchCelestrakOmmImpl, type FetchOmmOptions } from './celestrak';
 import { runOrbitGoldenCasesImpl } from './golden';
+import { runMissionGoldenCasesImpl } from './missions';
 
 export type { ComputeOrbitOptions } from './compute';
 export type { FetchOmmOptions } from './celestrak';
@@ -72,4 +73,9 @@ export async function fetchCelestrakOmm(noradId: number, options?: FetchOmmOptio
 /** Run the orbit golden validation cases (computed live; ~0.2 s, run in a worker). */
 export function runOrbitGoldenCases(): GoldenResult[] {
   return runOrbitGoldenCasesImpl();
+}
+
+/** Real-mission validation cases (published small-satellite eclipse, contact and decay numbers). ~0.2 s. */
+export function runMissionGoldenCases(): GoldenResult[] {
+  return runMissionGoldenCasesImpl();
 }

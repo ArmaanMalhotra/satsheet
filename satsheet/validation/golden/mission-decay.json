@@ -1,0 +1,20 @@
+{
+  "id": "mission-decay",
+  "description": "Observed orbital lifetimes of ISS-deployed CubeSats vs Satsheet's drag-decay estimate. Compared quantity: log10(Satsheet / observed). Criterion fixed before computing: Satsheet at the stated activity level within a factor of 2 (|log10| ≤ 0.301), because the true solar activity varied over the lifetime, the attitude-averaged drag area is not published, and NRLMSIS global means ignore storms and the diurnal bulge.",
+  "cases": [
+    {
+      "id": "minxss1-decay", "mission": "MinXSS-1 (CU Boulder/LASP 3U)", "title": "observed lifetime from ISS deployment (411 km) to reentry",
+      "source": "Deployment: J. P. Mason et al., arXiv:1706.06967v2 (2017), p. 1: 'deployed from the airlock at 411 km on 2016 May 16. The last decoded packet from MinXSS-1 was received on 2017 May 6.' Decay date: CelesTrak SATCAT, NORAD 41474 (MINXSS, 1998-067HU), DECAY_DATE 2017-05-05. Mass: Mason & Woods, arXiv:1508.05354, Table 1 (3511.2 g).",
+      "quantity": "log10(lifetime ratio Satsheet/observed)", "published": 0, "unit": "", "tolerance": 0.301,
+      "massKg": 3.511, "dragAreaM2": 0.04, "cd": 2.2, "deployAltitudeKm": 411, "deployDate": "2016-05-16", "decayDate": "2017-05-05", "activity": "moderate",
+      "notes": "Assumptions (ours, not published): Cd 2.2; mean drag area 0.04 m² (3U body 0.01–0.034 m² per face plus two deployed solar-array wings; attitude was mostly Sun-pointing). Solar context: declining phase of cycle 24 (between our 'low' and 'moderate' levels). A second source gives ~402 km deployment altitude (Moore et al., arXiv:1801.01261). Result: observed 0.97 yr lies inside our low–high band (0.21–2.05 yr), between 'moderate' and 'low' as expected for 2016–17; the 'moderate' estimate is ~2× short, near the edge of the factor-2 criterion."
+    },
+    {
+      "id": "qbee50-decay", "mission": "QBEE50-LTU-OC / SE01 (Luleå Univ. 2U, QB50)", "title": "observed lifetime from ISS deployment to reentry",
+      "source": "C. Nieto-Peroy & M. R. Emami, 'CubeSat Mission: From Design to Operation', Applied Sciences 9(15):3110 (2019): mass 'a total mass of 1900 g' (§3.1); deployed from the ISS on 17 May 2017 (§6). Decay: CelesTrak SATCAT NORAD 42708 (QBEE50-LTU-OC, 1998-067LR), DECAY_DATE 2019-02-26.",
+      "quantity": "log10(lifetime ratio Satsheet/observed)", "published": 0, "unit": "", "tolerance": 0.301,
+      "massKg": 1.9, "dragAreaM2": 0.0277, "cd": 2.2, "deployAltitudeKm": 405, "deployDate": "2017-05-17", "decayDate": "2019-02-26", "activity": "low",
+      "notes": "Assumptions (ours): deployment altitude ≈ 405 km (ISS altitude in May 2017; not stated in the paper); tumbling-average area of a 2U (10×10×22.7 cm) = surface/4 = 0.0277 m²; Cd 2.2. Solar context: approach to the 2019–2020 cycle-24/25 minimum, hence 'low'. FINDING: the observed lifetime is ~28 % longer than even our low-activity estimate, i.e. outside our low–high band (still within ×2). Likely causes: unknown true deployment altitude (a few km higher adds months), smaller real drag area if the satellite was not tumbling, and an exceptionally deep minimum (our 'low' is F10.7 = 70, Ap = 4)."
+    }
+  ]
+}
