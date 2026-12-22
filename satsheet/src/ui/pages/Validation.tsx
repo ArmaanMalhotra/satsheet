@@ -1,6 +1,6 @@
 /**
  * Validation page: "How do we know the numbers are right?" Runs the golden reference cases of the
- * engine, orbit and link modules live (in a worker) and shows expected vs actual with citations.
+ * engine, orbit and link modules, plus real-mission comparisons, live (in a worker) and shows expected vs actual with citations.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GoldenResult } from '../../model/types';
@@ -14,6 +14,7 @@ const AREA_META: Record<GoldenArea, { label: string; icon: typeof Calculator; bl
   engine: { label: 'Engine & power', icon: Calculator, blurb: 'Units, mass roll-ups with maturity margins, SMAD power sizing' },
   orbit: { label: 'Orbit', icon: Orbit, blurb: 'Eclipse, beta angle, period, passes vs closed form and Python/Skyfield' },
   link: { label: 'Link budget', icon: Radio, blurb: 'Published CubeSat link budget, slant range, free-space loss' },
+  missions: { label: 'Real missions', icon: BookOpen, blurb: 'Published eclipse, contact and decay numbers from flown small satellites' },
 };
 
 const AREA_LABEL: Record<GoldenResult['area'], string> = { engine: 'Engine', power: 'Power', orbit: 'Orbit', link: 'Link' };

@@ -1,10 +1,10 @@
 /** Shared by the golden worker and the main-thread fallback. Each runner is isolated in try/catch. */
 import type { GoldenResult } from '../../model/types';
 import { runEngineGoldenCases } from '../../engine';
-import { runOrbitGoldenCases } from '../../orbit';
+import { runOrbitGoldenCases, runMissionGoldenCases } from '../../orbit';
 import { runLinkGoldenCases } from '../../link';
 
-export type GoldenArea = 'engine' | 'orbit' | 'link';
+export type GoldenArea = 'engine' | 'orbit' | 'link' | 'missions';
 
 export interface GoldenRun {
   area: GoldenArea;
@@ -18,6 +18,7 @@ const RUNNERS: Record<GoldenArea, () => GoldenResult[]> = {
   engine: runEngineGoldenCases,
   orbit: runOrbitGoldenCases,
   link: runLinkGoldenCases,
+  missions: runMissionGoldenCases,
 };
 
 export function runAllGolden(): GoldenRun[] {
