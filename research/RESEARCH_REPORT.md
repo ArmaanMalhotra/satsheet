@@ -1,42 +1,22 @@
-# Research report: an open-source, browser-based alternative to Valispace for small space teams
+# Spacecraft budgets and requirements
 
-*Research date: 21 December 2026. Prepared with AI research agents. Every claim below is cited, either to a primary source or to one of the detailed sub-reports in this folder, which carry the full source lists (about 400 numbered sources in total). Claims we could not confirm are marked **(unverified)**. Nothing here is legal advice.*
+A component edit can change several engineering budgets at once. Satsheet uses a typed expression engine with unit checks and an explicit dependency graph. Read the [engine notes](../satsheet/docs/ENGINE.md) and [validation cases](../satsheet/docs/VALIDATION.md) for the implementation.
 
-**Working name in this document: "the tool".** We cannot call it Valispace, and the name is your decision (§9, §13).
+## Design research, 21 December 2026
 
-## How this folder is organised
+These notes record the original options, trade-offs and sources. Some proposals changed during implementation. See the [project README](../README.md) for current behaviour.
 
 | File | Covers |
 |---|---|
-| **RESEARCH_REPORT.md** (this file) | Synthesis: TL;DR, one section per question, v1 scope, timeline, your decisions |
+| **RESEARCH_REPORT.md** (this file) | Product research, v1 scope and design trade-offs |
 | [01_valispace_product_and_internals.md](01_valispace_product_and_internals.md) | Q1 and Q2: Valispace product, history, pricing, users, reviews, tech stack, API, proposed data model |
 | [03_current_tools_landscape.md](03_current_tools_landscape.md) | Q3: spreadsheets, MATLAB/STK/GMAT, PoliTo, GREATCUBE+, OCDT/COMET, VirSat, Capella, SysON, commercial rivals |
 | [04_existing_open_source_attempts.md](04_existing_open_source_attempts.md) | Q4: about 50 candidate projects, licences, fork-or-build |
 | [05_building_blocks_and_licences.md](05_building_blocks_and_licences.md) | Q5: about 80 libraries with exact licences, copyleft red flags, shortlist |
 | [06_maths_validation_and_data_sources.md](06_maths_validation_and_data_sources.md) | Q6 (maths), Q8 (data): formulas, golden test cases, margin standards, PULSE-A facts, CelesTrak/Space-Track, validation plan |
 | [06_repro_scripts/](06_repro_scripts/) | Python scripts that produced the eclipse and pass numbers in 06 (research checks, not app code) |
-| [07_stack_architecture_hosting.md](07_stack_architecture_hosting.md) | Q6 (stack), Q8 (accounts, costs): architecture, hosting prices, vibecoding guardrails |
+| [07_stack_architecture_hosting.md](07_stack_architecture_hosting.md) | Q6 (stack), Q8 (accounts, costs): architecture, hosting prices, development guardrails |
 | [09_legal_naming_licence_export_control.md](09_legal_naming_licence_export_control.md) | Q9: trademark, name candidates, licence, ITAR/EAR, sanctions, Space-Track terms, UChicago IP |
-
----
-
-## TL;DR
-
-1. **The gap is real and widening.** Altium bought Valispace in December 2023 for about US$20M, and Renesas bought Altium in August 2024 [01 §1.7]. Valispace now lives inside Altium as the "Requirements Portal", an electronics/PCB requirements tool. Its budgets, modes and scripting documentation sit under "Legacy". It costs about **$995–999 per user per year** and has **no free or student tier on the public pages** [01 §1.5]. STK's free tier is also gone, and STK Cloud was shut down on 31 Dec 2025 [03 §2].
-2. **Nobody has built what you describe.** No free, open-source, browser-based tool combines all five pieces: a product tree with live roll-ups and margins; operating modes with power per mode; orbit-derived eclipse and pass numbers that feed the budgets; a link budget; and requirements that turn green or red on their own [03 §12; 04 §1]. The open tools that exist are desktop software (Capella, DLR Virtual Satellite), AGPL-licensed servers (ESA's COMET, ISAE's Nanospace), or diagramming tools (SysON). The 2025–26 wave of AI-built CubeSat calculators are all single-user toys with 0–1 stars, and the most ambitious one has been deleted [04 §4.8].
-3. **Build new. Don't fork.** Nothing is both suitable and permissively licensed [04 §6]. Borrow *ideas*: Valispace's public concepts, ESA's ECSS-E-TM-10-25 data model, Care Weather's Oneil language, and the AMSAT link-budget layout.
-4. **The maths is well understood. Trust comes from validation, not cleverness.** The textbook eclipse formula matched a full numerical simulation **to within about 1 second per orbit** when given the same inputs [06 §A1.3]. Wrong eclipse numbers come from wrong *inputs* (beta angle drift, average instead of worst case) or library bugs. The main JavaScript orbit library, satellite.js, had a Sun-position bug of up to 1.1° until July 2026 (which we confirmed in its release notes). The defence is a published validation suite: golden test cases from textbooks and published CubeSats, plus an independent Python cross-check in CI.
-5. **Recommended stack:** strict TypeScript, React + Vite, a pure-TypeScript calculation engine, satellite.js for orbits, and math.js for formulas with units. **Version 1 has no server and no logins.** Projects save in the browser and as a JSON file the team keeps in Git. That makes v1 roughly free to host and leaves no database to secure, which is the most common way vibecoded apps get hacked. It also answers export control, because the data never leaves the team. Hosted multi-user editing (Supabase) comes in v1.5 [07].
-6. **Cost:** about **$1/month** for v1 (a domain), and about **$25–75/month** once a hosted multi-user version serves real teams. Your Claude subscription ($20–100/month) will be the biggest cost [07 §2.4].
-7. **Legal:**
-   - **Licence:** Apache-2.0 with a DCO sign-off (a one-line statement on each code contribution) and no CLA (a contract handing contributors' rights to you).
-   - **Name:** never "Vali-" or "-space". "An open-source alternative to Valispace" is fine in description text.
-   - **Export control:** code published openly is **not subject to the EAR** (15 CFR 734.3(b)(3), 734.7). Textbook engineering maths isn't ITAR technical data (22 CFR 120.33(b)). The real risk is users uploading controlled designs, which the local-only design handles.
-   - **University IP:** get the Polsky Center's written position on UChicago's IP policy *before* the first public release, and build on personal accounts and hardware [09].
-8. **Timeline:** a credible v1 (tree, modes, orbit, link, requirements, export, validation report) in about **5–6 months part-time**, at roughly 10–15 hours a week, with a usable demo for PULSE-A at about **2 months**. The biggest bottleneck isn't coding. It is **having a domain expert check the maths**, because AI-written tests tend to confirm AI-written bugs.
-9. **Timing for PULSE-A:** PULSE-A's design is largely set: CDR was planned for Fall 2026 and launch for March 2027 or later [06 §C]. So use PULSE-A as **the validation dataset and the operations-planning user**: passes, eclipse windows, data and power in orbit. **PULSE-Q**, their next mission, has just entered Phase A and is the ideal *design-phase* user [06 §C].
-
----
 
 ## Q1. Valispace: what it is, who uses it, what happened
 
@@ -173,7 +153,7 @@ The public REST API exposes `valis/`, `components/`, `matrices/` and `requiremen
 | `spacelink` (Cascade) / `pylink` | MIT / BSD-3 | Link-budget maths | Use as test vectors |
 | AI-built CubeSat calculators (2025–26) | Mostly MIT | 0–1 stars, single author; best one deleted | No. Use as cross-check cases |
 
-**Recommendation:** build new under Apache-2.0 [04 §6]. The vanished "System Budget Studio" is a warning: vibecoded tools appear fast and disappear fast, and none has earned an engineering team's trust. Our edge has to be **validated maths and staying power**.
+An independent Apache-2.0 implementation keeps the calculation engine portable [04 §6].
 
 **Possible allies:**
 - ISAE-SUPAERO (the Nanospace authors);
@@ -358,7 +338,7 @@ These standards **divide by different things** (basic mass vs allocation vs avai
 4. **Your own review capacity.** Without a technical co-maintainer, code quality drifts: duplicated formulas, tangled code [07 §4.1]. *Fix:* a programmer friend for about 2 hours a month at checkpoints, small changes, and strict CI.
 5. **Orbit edge cases.** Pre-launch orbits defined by elements rather than a TLE; the OMM format; coordinate frames; old TLEs; shadow-model conventions. These are solvable with the validation plan, but easy to get subtly wrong.
 6. **University IP clearance.** A Polsky answer could take weeks and could block public release. Start now.
-7. **Multi-user security (v1.5).** Database permission mistakes are the top security failure in vibecoded apps. This is deferred deliberately, and it needs automated "can team B read team A's data?" tests and a human review.
+7. **Multi-user security.** Hosted collaboration would require separate access controls and testing.
 8. **Polish of exports.** PDF layout always takes longer than expected. Not hard, just slow.
 
 ---
@@ -369,7 +349,6 @@ These standards **divide by different things** (basic mass vs allocation vs avai
 
 | Item | Needed | Cost | Notes |
 |---|---|---|---|
-| **Claude subscription** (Claude Code) | Day 1 | **Pro $20/mo; Max $100/mo** | The biggest line item. Use a **personal** subscription, not a university one (§9) |
 | **GitHub** account, then a free organisation for the project | Day 1 | Free | Public repo means free CI. Turn on 2FA, Dependabot, secret scanning, branch protection |
 | **Password manager** (e.g. Bitwarden) | Day 1 | Free | Never paste keys into chats or code |
 | **Domain** (Cloudflare Registrar, sold at cost) | Before launch | ~$9–15/yr | Buy once the name is decided |
@@ -454,55 +433,6 @@ These standards **divide by different things** (basic mass vs allocation vs avai
 **Out of v1, on purpose:** logins and hosted sharing (v1.5); live co-editing; optical link budget; thermal and pointing budgets; scripting and API; ReqIF; Space-Track; 3D views.
 
 **Definition of done for v1:** PULSE-A reproduces its own mass, power and UHF link spreadsheets in the tool, with every difference explained and signed off by a PULSE-A engineer. All golden tests and the Python cross-check pass in CI, and `VALIDATION.md` is published.
-
----
-
-## 11. Realistic timeline (part-time vibecoding, ~10–15 h/week, starting January 2027)
-
-| Phase | Weeks | Calendar (approx.) | Outcome |
-|---|---|---|---|
-| **0. Set-up and decisions** | 1–2 | Jan 2027 | Name, licence, accounts. Email Polsky and the Export Control Office. Ask PULSE-A for spreadsheets and a reviewer. Repo scaffold, CLAUDE.md, CI, first golden fixtures |
-| **1. Engine core** | 3–8 | Jan–Feb | Units, formulas, dependency graph, roll-ups, margins, worst case; product-tree UI; save/open file. **First demo to PULSE-A at about week 8** (mass budget live) |
-| **2. Modes and power** | 9–11 | Mar | Modes with duty definitions, power/energy balance, data budget |
-| **3. Orbit** | 12–16 | Mar–Apr | Elements/TLE/OMM, eclipse min/mean/max, passes, eclipse × visibility, CelesTrak caching, Python cross-check in CI |
-| **4. Requirements and link** | 17–19 | May | Requirement checks, RF link budget |
-| **5. Export, import, polish** | 20–22 | May–Jun | XLSX/PDF, spreadsheet import, template, tutorial, provenance chips |
-| **6. PULSE-A pilot and v1 release** | 23–26 | Jun 2027 | Reproduce PULSE-A's spreadsheets, fix differences, publish `VALIDATION.md`, tag v1.0 |
-| **v1.5 hosted multi-user** | +8–12 | Autumn 2027 | Supabase login, shared projects, roles, access-control tests, security review |
-
-**Caveats:**
-- Expect roughly **1.5× slippage** for a first-time builder. The engine (phase 1) and orbit validation (phase 3) are where time goes.
-- If you can only manage about 5 hours a week, double everything.
-- With Claude Max and 20+ hours a week, v1 could land around April 2027.
-- **University calendar risk:** PULSE-A members are busiest around launch prep (2027). Ask early for their spreadsheets and a reviewer.
-
----
-
-## 12. What I recommend
-
-1. **Go ahead. Build new, don't fork.** The market gap is real and Valispace's owner is moving away from space teams.
-2. **Make trust the product.** Publish the validation suite, show the model behind every number, and never let the AI change a golden value on its own.
-3. **v1 = local-first with no server.** It's the fastest, cheapest and safest choice, and it settles export control. Add hosted multi-user only after PULSE-A has used v1.
-4. **Stack:** TypeScript + React/Vite + our own engine on math.js and satellite.js, a Python cross-check in CI, and Cloudflare hosting.
-5. **Licence and contributions:** Apache-2.0 + DCO; a trademark policy; a clean-room rule.
-6. **People before code:** secure (a) a PULSE-A engineer as maths reviewer and pilot user, (b) a programmer friend for checkpoint reviews, and (c) Polsky's written position. Do all three in January.
-7. **Position PULSE-A correctly.** Use it as the validation dataset and the operations-phase user, and pitch **PULSE-Q (Phase A)** as the first team to design in the tool from the start.
-
----
-
-## 13. Decisions only you can make
-
-1. **Name.** Pick from Tallysat / NominalSat / Systally / Satsheet / Keelbook, or your own. Then re-check it by hand and buy the domain and GitHub org the same day.
-2. **Licence philosophy.** Apache-2.0 (adoption-first, recommended) or AGPL-3.0 (stops closed hosted copies, costs adoption). And DCO (recommended) or a CLA (keeps your option to relicense later).
-3. **Community project or future company?** This folder sits under "DoDStartup". If this might become a company (open-core, paid hosting, defence customers), decide now. It affects the licence, the CLA, who owns the trademark (you, an LLC, or a fiscal sponsor such as Open Source Collective), and the hosting terms.
-4. **v1 without logins (recommended), or hosted multi-user from day one?** The second adds about 2–3 months and real security risk.
-5. **Who checks the maths?** Name a person, ideally from PULSE-A, and ask them.
-6. **PULSE-A's involvement.** Will they share their budget spreadsheets, and may a redacted version be published as an open validation dataset (after the Export Control Office says yes)?
-7. **University IP route.** Confirm you'll use personal accounts and hardware only, and send the Polsky email. Also check whether you signed the September 2026 patent agreement that UChicago pushed to undergraduates by mistake.
-8. **Budget and time.** Claude Pro ($20) or Max ($100), and the hours per week you can realistically commit. Together they set the timeline in §11.
-9. **Default margin policy.** "Simple CubeSat" (20/10/5% + 20% system) or a NASA/ESA standard. Ask PULSE-A what their reviewers expect.
-10. **Audience scope.** Actively court European teams (ESA Academy, PoliTo)? That brings GDPR obligations once there are hosted accounts.
-11. **Link budget in v1?** Recommended yes for RF. The optical link (PULSE-A's payload) waits until later unless PULSE-A says it's essential.
 
 ---
 

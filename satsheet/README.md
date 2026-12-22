@@ -1,8 +1,8 @@
-# Satsheet — Armaan's Satsheet Project
+# Satsheet
 
-**Spacecraft budgets that check themselves.** A free, open-source systems-engineering workspace for small-satellite teams and space startups. It replaces the web of linked spreadsheets (and a ~$1k/seat/yr Valispace subscription) with one live model, entirely in the browser.
+[Open the workspace](https://armaanmalhotra.github.io/satsheet/) · [Try a design change](docs/DEMO.md) · [Validation report](docs/VALIDATION.md)
 
-**▶ Live app: https://armaanmalhotra.github.io/satsheet/** — nothing to install; your data never leaves your browser.
+One model connects a satellite's components, orbit and operating modes. Edit the design, check the requirements and export the resulting review pack from the browser.
 
 ## What it does
 
@@ -24,7 +24,7 @@
 
 Three demo projects: a 3U tech-demo CubeSat, a 6U Earth-observation startup satellite, and **ESTCube-1 rebuilt from its published design**. ESTCube-1 reproduces the published 1050 g mass and 920 mW average power exactly. Example output reports are in [`public/examples/`](public/examples/).
 
-## Why you can trust the numbers
+## Validation and reference cases
 
 **158/158 golden validation cases pass** ([docs/VALIDATION.md](docs/VALIDATION.md)). The checks fall into five groups:
 

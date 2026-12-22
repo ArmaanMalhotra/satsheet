@@ -1,6 +1,6 @@
-# Satsheet — rules for AI agents
+# Satsheet development guide
 
-Armaan's Satsheet Project: a browser-only (no backend) tool for small space teams — product tree with
+Satsheet is a browser-only (no backend) tool for small space teams — product tree with
 live mass/power/data roll-ups and maturity margins, operating modes and per-orbit power/energy balance,
 orbit-aware eclipse & ground-station passes, RF link budgets, live green/red requirements, XLSX/PDF export.
 Research lives in ../research/ (read RESEARCH_REPORT.md and 06_maths_validation_and_data_sources.md for maths).
@@ -10,7 +10,7 @@ Research lives in ../research/ (read RESEARCH_REPORT.md and 06_maths_validation_
 - `npx tsc --noEmit -p .` — typecheck
 - `npx vite --port 5173` — dev server; `npx vite build` — production build
 
-## Architecture (directories are owned by one agent at a time)
+## Architecture
 - `src/model/types.ts` — SHARED CONTRACT. Frozen; additive optional fields only, and report them.
 - `docs/SYNTAX.md` — formula/reference grammar contract.
 - `src/engine/` — units, expression parser, dependency graph, roll-ups, margins, power/data budgets, requirement checks. Pure TS.
@@ -18,7 +18,7 @@ Research lives in ../research/ (read RESEARCH_REPORT.md and 06_maths_validation_
 - `src/link/` — RF link budget. Pure TS.
 - `src/export/` — XLSX and PDF from ReportContext.
 - `src/ui/`, `src/main.tsx` — React app; never does maths itself, only calls the modules above.
-- `src/samples/` — demo projects (owned by the engine agent).
+- `src/samples/` — demo projects.
 - `validation/golden/` — golden reference cases (JSON) with citations.
 
 ## Non-negotiable rules

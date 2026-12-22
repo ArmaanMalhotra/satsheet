@@ -5,7 +5,7 @@
 import type { CheckStatus } from '../model/types';
 import { STATUS_LABEL } from './format';
 
-export const GENERATOR = "Armaan's Satsheet Project";
+export const GENERATOR = 'Satsheet';
 export const LINK_MARGIN_GUIDELINE_DB = 3;
 
 /* ------------------------------------------------------------------ */

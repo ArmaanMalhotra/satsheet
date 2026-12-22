@@ -294,103 +294,11 @@ ASCII version:
 
 ---
 
-## 3. Accounts and keys the founder needs
+## 3. Development and hosting
 
-| # | Account | Needed when | Cost | Notes |
-|---|---|---|---|---|
-| 1 | **GitHub** (personal, then a free **organisation** for the project) | Day 1 | Free (public repo) | Turn on 2FA. Enable Dependabot, secret scanning with push protection, CodeQL, and branch protection on `main`. |
-| 2 | **Claude subscription** (Claude Code) | Day 1 | **Pro $20/month; Max $100/month; Ultra $200/month** [2] | Claude Code isn't in the Free plan [2]. Start on Pro and upgrade to Max during heavy build months if you keep hitting limits. |
-| 3 | **Password manager** (e.g. Bitwarden) | Day 1 | Free | Keeps all keys and recovery codes in one place. **Never paste keys into chat or commit them.** |
-| 4 | **Cloudflare** (hosting + registrar + DNS) | When the first demo goes online | Free; domain about $9–15/year | One account covers hosting, the domain and the TLE proxy Worker. |
-| 5 | **Domain name** | Before public launch | About $9–15/year | Pick a name that doesn't infringe Valispace's trademark (see the legal report). |
-| 6 | **Supabase** | v1.5 (hosted multi-user) | Free → **Pro $25/month** [1] | **The `service_role` key is a master key.** It must never appear in frontend code or the repo. |
-| 7 | **Resend** (or another SMTP provider) | v1.5 (auth emails) | Free up to 3,000/month [17] | Needs DNS records on your domain (SPF/DKIM). |
-| 8 | **Google / GitHub OAuth apps** | v1.5 (social login) | Free | Saves users a password and saves you email volume. |
-| 9 | **Sentry** | At beta | Free / OSS-sponsored [18][19] | |
-| 10 | **Umami Cloud** | At beta | Free Hobby plan [20] | Optional. |
-| 11 | **CelesTrak** | v1 (orbit) | **No account needed** | Respect the 2-hour update cycle and cache responses [26]. |
-| 12 | **Space-Track.org** | Optional, later | Free, but you must accept a US government user agreement [25] | **One account per person, and credentials can't be shared** [24][25]. That makes it awkward to use from a shared app server. API limit is under 30 requests/minute and 300/hour [24]. Basic TLE/SATCAT data may be redistributed with citation [24]. **v1 doesn't need it: CelesTrak is enough.** |
-| 13 | **npm account** | Optional (if you publish the engine as a library) | Free | Turn on 2FA. |
+The static deployment builds with Vite and publishes to GitHub Pages. No service credentials are needed for the bundled examples. Keep any future provider secrets outside the client bundle.
 
-**Total recurring cost to the founder:** the Claude subscription (from $20/month) plus a domain (about $1/month), and from v1.5 onwards optionally Supabase Pro ($25/month). Everything else fits in free tiers at our scale.
-
----
-
-## 4. Vibecoding practicalities and guardrails
-
-### 4.1 What goes wrong (evidence)
-
-1. **Broken access control, especially Supabase RLS.**
-   - CVE-2025-48757: about 170 Lovable-built sites exposed user data because RLS policies were missing or wrong. Lovable disputes the severity rating [45].
-   - Escape.tech scanned about 5,600 vibecoded apps and found more than 2,000 high-impact vulnerabilities [45].
-   - An August 2026 scan of reachable Supabase-backed vibecoded apps found **57% allowed unauthenticated table reads** **[vendor report]** [46].
-   - An arXiv study of 200 deployed vibecoded apps reported 90% vulnerable, with broken access control the top class at 36% **[seen via summary; verify against the paper]** [47].
-   - **The lesson:** the scanner checked that RLS policies *existed*, not that they *worked* [45].
-2. **Insecure code in general.** Veracode's 2026 testing found about 38–44% of AI code-generation tasks introduced a known vulnerability. JavaScript scored worse than Python [44].
-3. **Tangled, duplicated code.** GitClear's 2026 analysis found duplicated code blocks up 81% since 2023 and refactoring down about 70% vs 2022 across the industry. That is correlated with AI adoption, not proven to be caused by it [48]. In practice the AI tends to copy a formula into three places. When one copy gets fixed, the other two silently disagree, which is fatal for a budget tool.
-4. **Untested or self-confirming maths.**
-   - The AI writes the formula *and* the test, so the test just repeats the bug.
-   - Under pressure, the AI may "fix" a failing test by changing the expected value.
-   - Anthropic's own guidance warns that you have to be explicit about test-driven development, or Claude will write mock implementations [42].
-5. **Types help only partially.** Types catch structural slips [39], not wrong physics [40].
-6. **Keys leaked into the repo or the frontend**, such as a Supabase service key or an API key in client code.
-7. **Scope creep and losing the thread.** Long AI sessions drift, and big changes become impossible to review.
-
-Simon Willison distinguishes "vibe coding" (not caring what code is produced) from responsible AI-assisted engineering. The latter relies on automated tests, version control, documentation, planning, linters and strong code review [43]. Our guardrails aim squarely at the second.
-
-### 4.2 Guardrails (concrete)
-
-**A. Architecture choices that remove whole classes of risk**
-- **Ship v1 with no backend** (file and local mode). No auth, no RLS, no server means nothing to breach. This is the single biggest risk reduction available.
-- **Keep the engine a sealed, framework-free package**, enforced by a lint rule. Every number on screen and in exports comes from one place.
-- **Formulas live in exactly one place.** The UI and exports call the engine and never re-implement maths.
-
-**B. `CLAUDE.md` conventions.** Anthropic recommends putting the exact test, typecheck and lint commands in it, and keeping it short [41]. Suggested contents (a short outline, not app code):
-- How to run `typecheck`, `test`, a single test file, `lint` and `e2e`, and the rule "run all of them before saying you're done".
-- **"Never edit any file under `validation/golden/` or any expected value in a test without explicit human approval. If a golden test fails, stop and report."**
-- "Every new formula: (1) write the failing test first using a cited reference value (book, equation number, page); (2) show it failing; (3) implement; (4) add a doc comment citing the source and the units of every input and output."
-- "The engine may not import React, browser APIs, `Date.now`, `Math.random` or the network."
-- "All quantities carry units; never pass bare numbers across package boundaries."
-- "No new dependency without stating its licence; GPL/AGPL are forbidden."
-- "Never put secrets in code; never use the Supabase service key in `apps/web`."
-- "Small changes: one feature per branch/PR; if a change touches more than about 10 files, stop and propose a plan first."
-
-**C. Tests-first for every formula, plus golden datasets.**
-- Each formula gets reference cases from a textbook or published source, recorded in `validation/golden/` with **provenance**: source, page, input values, expected values, tolerance and who checked it. Candidate sources are the SMAD worked examples, published CubeSat budgets and PULSE-A's own spreadsheet values.
-- Property-based tests (fast-check) state *physical invariants* that hold for random inputs, which catches bugs no hand-picked example would.
-- An **independent cross-check** in CI: Python (Skyfield / Orekit) reference scripts compute orbit and link quantities separately.
-- Later, mutation testing (Stryker) on the engine to prove the tests can catch bugs.
-- Publish `docs/VALIDATION.md`: a generated table of every validated quantity, its reference, our result and the difference. **That is the trust story to show engineers.**
-
-**D. Typed schema at every boundary.** Use Zod schemas for the project file, imports and any database rows. Invalid or old files get a readable error or are migrated, never half-loaded.
-
-**E. Process: small PRs, CI gates and humans in the loop.**
-- Work on branches only, with **branch protection on `main`**: CI must pass, and at least one review is required.
-- **CODEOWNERS:** changes to `packages/engine`, `packages/orbit`, `packages/linkbudget`, `validation/` and anything touching auth or the database **require approval from a named technical reviewer**. That could be a programmer friend or a PULSE-A engineer for the physics.
-- Use plan mode or a written mini-spec before each feature. Record big decisions as ADRs in `docs/adr/`.
-- AI code review (e.g. a second Claude session reviewing the diff) is a useful *extra* pass, not a replacement for the human reviewer. Anthropic suggests having one Claude write tests and another write code [42].
-- Tag releases with a changelog, and keep the validation report per release.
-
-**F. Security automation** (free for public GitHub repos):
-- Dependabot for dependency updates and alerts.
-- CodeQL code scanning.
-- Secret scanning with push protection.
-- A licence checker in CI.
-- `npm audit` / `pnpm audit` in CI.
-
-**G. When the backend arrives (v1.5), a Supabase checklist:**
-- RLS **enabled on every table**, with one simple, reusable membership rule ("the user is a member of this project's team").
-- **Automated access tests in CI.** Act as an anonymous user, as a user from another team, and as a viewer versus an editor, and assert they *cannot* read or modify each other's data. This tests that policies *work*, not just that they exist [45].
-- Run Supabase's built-in security advisor before every release. The `service_role` key lives only in server-side code and CI secrets.
-- Custom SMTP (Resend) and sensible auth rate limits.
-- Point-in-time or daily backups (Pro), plus a "download my project as JSON" button so users are never locked in.
-
-**H. Human checkpoints the founder should schedule**
-- Before v1: a technical friend reviews the engine architecture and the CLAUDE.md file (about 2 hours).
-- Before the PULSE-A pilot: a PULSE-A engineer reproduces their own spreadsheet in the tool and signs off on the differences.
-- Before v1.5 goes live: a security-minded reviewer reads the RLS policies and access tests.
-
----
+The engine handles quantities and expressions separately from the UI. Each change to the calculation path should include a test against an independent reference, with units, tolerance and provenance recorded. See [the published checks](../satsheet/docs/VALIDATION.md).
 
 ## Sources
 

@@ -46,6 +46,18 @@ export function WelcomePanel() {
   const [done, setDone] = useState<string[]>(() => (lsGet('satsheet.tourDone') ?? '').split(',').filter(Boolean));
   const eo = listSamples().find((s) => /6u|eo/i.test(s.name + s.id));
   const pdf = FEATURED_EXAMPLE;
+  // Only offer the reversible experiment on the stock example and familiar values.
+  const mass = useProjectStore(({ project }) => project.id === 'p_demo_3u'
+    ? project.components.find((c) => c.id === 'c_battery')?.values.mass?.expr : undefined);
+  const experiment = () => {
+    useProjectStore.getState().update((draft) => {
+      const cell = draft.components.find((c) => c.id === 'c_battery')?.values.mass;
+      if (cell && (cell.expr === '310 g' || cell.expr === '2 kg')) {
+        cell.expr = cell.expr === '310 g' ? '2 kg' : '310 g';
+      }
+    });
+    go('requirements');
+  };
 
   const toggle = () => {
     lsSet('satsheet.welcomeCollapsed', open ? '1' : '0');
@@ -67,8 +79,13 @@ export function WelcomePanel() {
       <div className="welcome-bar">
         <Sparkles size={15} color="var(--accent)" />
         <div className="welcome-lede">
-          <strong>Satsheet replaces the spacecraft-budget spreadsheet.</strong> Build your product tree once and mass, power, data, link, thermal
-          and orbit budgets roll up live — with requirements that turn green or red on every edit and reports ready for your design review.
+          <strong>How much can this spacecraft carry?</strong> Change a component to see which requirements still pass.
+          {(mass === '310 g' || mass === '2 kg') && (
+            <button type="button" className="btn btn-sm" style={{ marginLeft: 10 }} onClick={experiment}>
+              {mass === '310 g' ? 'Fit a 2 kg battery' : 'Restore 310 g battery'}
+            </button>
+          )}
+
         </div>
         <span className="spacer" />
         <button className="btn btn-sm btn-ghost" onClick={toggle} aria-expanded={open} data-testid="welcome-toggle">
@@ -96,7 +113,7 @@ export function WelcomePanel() {
             ))}
           </ol>
           <div className="welcome-side">
-            <div className="tiny muted">This is a demo 3U CubeSat — nothing you do here leaves your browser.</div>
+            <div className="tiny muted">Changes autosave in this browser. Use Undo to go back.</div>
             <div className="row-wrap">
               {eo && (
                 <button className="btn btn-sm" onClick={() => (newFromSample(eo.id), dismiss())}>

@@ -150,7 +150,7 @@ function Sidebar() {
         </div>
         <div>
           <div className="brand-name">Satsheet</div>
-          <div className="brand-sub">Armaan's Satsheet Project</div>
+          <div className="brand-sub">Spacecraft budgets</div>
         </div>
       </div>
       <nav className="nav" aria-label="Main">
