@@ -1,0 +1,18 @@
+{
+  "id": "orbit-deltav",
+  "description": "Impulsive delta-v helpers (two-body, mu = 398600.4418 km^3/s^2, R = 6378.137 km).",
+  "hohmann": [
+    { "id": "vallado-ex6-1", "fromAltKm": 191.34411, "toAltKm": 35781.34857, "dv1Ms": 2457.0, "dv2Ms": 1478.2, "totalMs": 3935.2, "transferTimeH": 5.256, "toleranceMs": 1.0, "toleranceH": 0.002,
+      "source": "D. A. Vallado, Fundamentals of Astrodynamics and Applications, 4th ed. (2013), Example 6-1 (Hohmann transfer LEO to GEO): dv_a = 2.4570 km/s, dv_b = 1.4782 km/s, total 3.9352 km/s, transfer 5.256 h." },
+    { "id": "leo300-geo", "fromAltKm": 300, "toAltKm": 35786, "totalMs": 3900, "toleranceMs": 30, "source": "H. D. Curtis, Orbital Mechanics for Engineering Students, 3rd ed. (2014), §6.2: LEO to GEO Hohmann total ~3.9 km/s (textbook figure, rounded)." }
+  ],
+  "deorbit": [
+    { "id": "700-to-300", "fromAltKm": 700, "targetPerigeeKm": 300, "dvMs": 110, "toleranceMs": 1.0, "source": "HawkLogic Systems, 'The FCC 5-year rule: will your CubeSat come down in time?' (secondary; vis-viva 7504 - 7394 m/s = 110 m/s)." }
+  ],
+  "planeChange": [
+    { "id": "leo-1deg", "vMs": 7612.6, "deg": 1, "dvMs": 132.86, "toleranceMs": 0.05, "source": "Vallado (2013) eq. 6-21 / Curtis (2014) eq. 6.7: dv = 2 v sin(di/2); 7612.6 m/s x 1 deg -> 132.86 m/s (rule of thumb ~ 130 m/s per degree in LEO)." }
+  ],
+  "rocket": [
+    { "id": "mass-ratio-e", "ispS": 220, "m0Kg": 10, "dvMs": 2157.463, "propellantKg": 6.3212056, "toleranceKg": 1e-6, "source": "Tsiolkovsky: dv = Isp g0 ln(m0/mf); dv = Isp g0 gives mf = m0/e (g0 = 9.80665 m/s^2, ISO 80000-3)." }
+  ]
+}

@@ -1,0 +1,38 @@
+[
+  {
+    "id": "power-smad-array",
+    "area": "power",
+    "title": "SMAD array sizing, 500 km, β = 0°, Pe = Pd = 6 W, peak-power tracking",
+    "source": "Method: Wertz & Larson, Space Mission Analysis and Design, 3rd ed. (1999), §11.4, P_sa = (Pe·Te/Xe + Pd·Td/Xd)/Td with Xe = 0.60, Xd = 0.80 (PPT). Worked numbers: Satsheet research 06 §A3 (T = 94.616 min, Te = 35.754 min).",
+    "quantity": "Required sunlit array output",
+    "inputs": { "calc": "power-scenario", "periodMin": 94.616, "eclipseMin": 35.754, "loadW": 6, "xe": 0.6, "xd": 0.8, "batteryWh": 38.5, "output": "requiredSunlitGenerationW" },
+    "expected": 13.57,
+    "unit": "W",
+    "tolerance": 0.01,
+    "notes": "(6·35.754/0.6 + 6·58.862/0.8)/58.862 = 13.574 W. Computed through evaluateProject with a one-mode project."
+  },
+  {
+    "id": "power-smad-eclipse-energy",
+    "area": "power",
+    "title": "Eclipse energy, 6 W for 35.754 min",
+    "source": "Wertz & Larson, SMAD 3rd ed. §11.4; worked numbers in Satsheet research 06 §A3.",
+    "quantity": "Energy drawn in eclipse per orbit",
+    "inputs": { "calc": "power-scenario", "periodMin": 94.616, "eclipseMin": 35.754, "loadW": 6, "xe": 0.6, "xd": 0.8, "batteryWh": 38.5, "output": "eclipseEnergyWh" },
+    "expected": 3.575,
+    "unit": "Wh",
+    "tolerance": 0.001,
+    "notes": "6 W × 0.5959 h."
+  },
+  {
+    "id": "power-smad-battery",
+    "area": "power",
+    "title": "SMAD battery capacity at 30 % DoD, n = 0.9",
+    "source": "Wertz & Larson, SMAD 3rd ed. §11.4, C_r = Pe·Te/(DoD·N·n); worked numbers in Satsheet research 06 §A3 (13.2 Wh).",
+    "quantity": "Required battery capacity",
+    "inputs": { "calc": "battery-capacity", "eclipseLoadW": 6, "eclipseMin": 35.754, "dod": 0.3, "n": 0.9, "batteries": 1 },
+    "expected": 13.2,
+    "unit": "Wh",
+    "tolerance": 0.05,
+    "notes": "Exact value 13.242 Wh; the reference is quoted to 3 significant figures."
+  }
+]

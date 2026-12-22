@@ -1,0 +1,60 @@
+{
+  "id": "orbit-analytic",
+  "description": "Closed-form orbit relations: eclipse fraction (circular orbit, cylindrical shadow, spherical Earth), beta-star, Keplerian period, J2 nodal regression, slant range.",
+  "constants": { "R_km": 6378.137, "mu_km3_s2": 398600.4418, "J2": 1.08262668e-3 },
+  "sources": {
+    "R": "S. L. Rickman, 'Introduction to On-Orbit Thermal Environments', NASA TFAWS 2014, beta-angle / eclipse-fraction / nodal-regression slides. https://tfaws.nasa.gov/wp-content/uploads/On-Orbit_Thermal_Environments_TFAWS_2014.pdf",
+    "SMAD": "W. J. Larson & J. R. Wertz, Space Mission Analysis and Design, 3rd ed. (1999), ch. 5 (eclipse, Earth geometry, slant range).",
+    "R06": "Satsheet research/06_maths_validation_and_data_sources.md, section A1.1 golden table and A2 slant-range checks (computed with research/06_repro_scripts/analytic.py).",
+    "NEUTRON1": "J. A. King et al., AMSAT/IARU Annotated Link Model System v2.5.5, NEUTRON-1 budget (slant range 1440 km at 400 km, 10 deg elevation).",
+    "PULSEA": "J. I. Prieto Asbun et al., PULSE-A Optical Ground Station poster, CCRF 2025 ('~900 km at 30 deg', 500 km orbit)."
+  },
+  "eclipseTable": {
+    "source": "R06 §A1.1 (formula from R and SMAD)",
+    "tolerance": { "eclipseFraction": 1e-4, "periodMin": 0.001, "eclipseMin": 0.002 },
+    "rows": [
+      { "altKm": 400, "betaDeg": 0, "periodMin": 92.560, "eclipseFraction": 0.39010, "eclipseMin": 36.108 },
+      { "altKm": 400, "betaDeg": 60, "periodMin": 92.560, "eclipseFraction": 0.26333, "eclipseMin": 24.374 },
+      { "altKm": 500, "betaDeg": 0, "periodMin": 94.616, "eclipseFraction": 0.37788, "eclipseMin": 35.754 },
+      { "altKm": 500, "betaDeg": 30, "periodMin": 94.616, "eclipseFraction": 0.35773, "eclipseMin": 33.847 },
+      { "altKm": 500, "betaDeg": 45, "periodMin": 94.616, "eclipseFraction": 0.32244, "eclipseMin": 30.508 },
+      { "altKm": 500, "betaDeg": 60, "periodMin": 94.616, "eclipseFraction": 0.23072, "eclipseMin": 21.830 },
+      { "altKm": 550, "betaDeg": 0, "periodMin": 95.650, "eclipseFraction": 0.37231, "eclipseMin": 35.611 },
+      { "altKm": 600, "betaDeg": 0, "periodMin": 96.687, "eclipseFraction": 0.36704, "eclipseMin": 35.488 },
+      { "altKm": 600, "betaDeg": 60, "periodMin": 96.687, "eclipseFraction": 0.19873, "eclipseMin": 19.215 }
+    ]
+  },
+  "betaStar": {
+    "source": "R06 §A1.1 (beta* = asin(R/(R+h)), R)",
+    "toleranceDeg": 0.05,
+    "rows": [
+      { "altKm": 400, "betaStarDeg": 70.2 },
+      { "altKm": 500, "betaStarDeg": 68.0 },
+      { "altKm": 600, "betaStarDeg": 66.1 }
+    ]
+  },
+  "raanRate": {
+    "source": "R (ISS example: 408 km, 51.6 deg -> -4.98 deg/day); R06 §A1.1 for 450/500 km",
+    "rows": [
+      { "altKm": 408, "incDeg": 51.6, "raanRateDegPerDay": -4.98, "tolerance": 0.05, "source": "R" },
+      { "altKm": 450, "incDeg": 51.6, "raanRateDegPerDay": -4.88, "tolerance": 0.01, "source": "R06" },
+      { "altKm": 500, "incDeg": 51.6, "raanRateDegPerDay": -4.75, "tolerance": 0.01, "source": "R06" }
+    ]
+  },
+  "slantRange": {
+    "source": "SMAD §5 Earth geometry; cross-checked against NEUTRON1 and PULSEA",
+    "rows": [
+      { "altKm": 500, "elevDeg": 30, "slantRangeKm": 909.6, "tolerance": 0.1, "source": "R06 / PULSEA" },
+      { "altKm": 400, "elevDeg": 10, "slantRangeKm": 1440, "tolerance": 1.0, "source": "NEUTRON1" }
+    ]
+  },
+  "ssoInclination": {
+    "source": "Vallado, Fundamentals of Astrodynamics and Applications, 4th ed., §11 (sun-synchronous condition); widely tabulated: ~97.4 deg at 500 km, ~97.6 deg at 550 km, ~98.2 deg at 700 km (circular).",
+    "toleranceDeg": 0.05,
+    "rows": [
+      { "altKm": 500, "incDeg": 97.40 },
+      { "altKm": 550, "incDeg": 97.59 },
+      { "altKm": 700, "incDeg": 98.19 }
+    ]
+  }
+}

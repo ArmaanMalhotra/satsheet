@@ -1,0 +1,225 @@
+{
+  "id": "link-neutron1",
+  "area": "link",
+  "title": "AMSAT/IARU Annotated Link Model v2.5.5 - NEUTRON-1 (HSFL) downlink and uplink",
+  "source": "J. A. King (W3GEY) et al., AMSAT/IARU Annotated Link Model System v2.5.5, project NEUTRON1 (Hawaii Space Flight Laboratory), case LinkBudget-ISIS_TRXVU/N1-TEL-DOC-000-013/2.5.5, data last modified 2019-02-22. https://community.libre.space/uploads/short-url/zC5qvNdR3BAPOp7jXcLL5Hww06.pdf",
+  "notes": "Expected values are the published budget-sheet values (1 decimal). Inputs are taken from the model's detail worksheets where they carry more digits than the budget sheet, because the budget sheet shows rounded inputs: downlink Tx power 0.43 W (Transmitters W/S shows '0.4 W = -3.7 dBW = 26.33 dBm'; 26.33 dBm = 0.43 W), Tx line loss 0.0944 + 0.1 + 0.510 = 0.7044 dB (Transmitters W/S), S/C dipole gain 2.15 dBi (Antenna Gain W/S; budget shows 2.2), ground 15-element Yagi gain 18.15 dBi (ARRL look-up table in Antenna Gain W/S; budget shows 18.2), ground line losses 0.425 + 0.425 + 0.085 + 1.5 + 7 x 0.05 = 2.785 dB (Receivers W/S; budget shows 2.8), polarization 3.82 dB (Polarization W/S). Uplink: line losses 2.49824 + 0.25 + 0.04 + 0.035 + 0.12 = 2.94324 dB, polarization 5.10 dB, S/C line losses 0.1944 dB, Tsys 2124.7 K. Atmospheric 1.1 dB is the model's Ippolito table value at the 10 deg mask. Slant range is computed from the model's orbit (400 km circular, 10 deg elevation; the model shows 1439.8 km). Tolerance 0.1 dB covers the 1-decimal rounding of the published values. Boltzmann constant -228.6 dBW/K/Hz as in the model.",
+  "cases": [
+    {
+      "id": "neutron1-downlink",
+      "title": "NEUTRON-1 UHF telemetry downlink, 435.3 MHz, 9600 bit/s GMSK, BER 1e-5",
+      "input": {
+        "id": "golden_n1_dl",
+        "slug": "n1_downlink",
+        "name": "NEUTRON-1 downlink",
+        "direction": "downlink",
+        "frequencyMHz": 435.3,
+        "dataRateBps": 9600,
+        "txPowerW": 0.43,
+        "txLineLossDb": 0.7044,
+        "txAntennaGainDbi": 2.15,
+        "txPointingLossDb": 0.3,
+        "polarizationLossDb": 3.82,
+        "atmosphericLossDb": 1.1,
+        "ionosphericLossDb": 0.8,
+        "rainLossDb": 0.0,
+        "rxAntennaGainDbi": 18.15,
+        "rxLineLossDb": 2.785,
+        "rxPointingLossDb": 2.8,
+        "systemNoiseTempK": 376,
+        "requiredEbN0Db": 9.6,
+        "implementationLossDb": 0.0,
+        "elevationDeg": 10,
+        "slantRangeKmOverride": null,
+        "altitudeKmOverride": 400
+      },
+      "expected": {
+        "eirpDbw": -2.2,
+        "fsplDb": 148.4,
+        "isotropicRxDbw": -156.6,
+        "gOverTDbK": -10.4,
+        "cn0DbHz": 58.8,
+        "ebn0Db": 18.9,
+        "marginDb": 9.3
+      },
+      "tolerance": 0.1
+    },
+    {
+      "id": "neutron1-uplink",
+      "title": "NEUTRON-1 VHF command uplink, 145.84 MHz, 1200 bit/s AFSK/FM, BER 1e-4",
+      "input": {
+        "id": "golden_n1_ul",
+        "slug": "n1_uplink",
+        "name": "NEUTRON-1 uplink",
+        "direction": "uplink",
+        "frequencyMHz": 145.84,
+        "dataRateBps": 1200,
+        "txPowerW": 100,
+        "txLineLossDb": 2.94324,
+        "txAntennaGainDbi": 14.4,
+        "txPointingLossDb": 1.1,
+        "polarizationLossDb": 5.1,
+        "atmosphericLossDb": 1.1,
+        "ionosphericLossDb": 0.4,
+        "rainLossDb": 0.0,
+        "rxAntennaGainDbi": 2.15,
+        "rxLineLossDb": 0.1944,
+        "rxPointingLossDb": 0.0,
+        "systemNoiseTempK": 2124.7,
+        "requiredEbN0Db": 21.0,
+        "implementationLossDb": 1.0,
+        "elevationDeg": 10,
+        "slantRangeKmOverride": null,
+        "altitudeKmOverride": 400
+      },
+      "expected": {
+        "eirpDbw": 31.5,
+        "fsplDb": 138.9,
+        "isotropicRxDbw": -115.2,
+        "gOverTDbK": -31.3,
+        "cn0DbHz": 82.1,
+        "ebn0Db": 51.3,
+        "marginDb": 29.3
+      },
+      "tolerance": 0.1
+    }
+  ],
+  "slantRange": [
+    {
+      "id": "slant-amsat-leo",
+      "title": "Slant range, 400 km circular, 10 deg elevation",
+      "source": "AMSAT/IARU Link Model v2.5.5 NEUTRON-1, 'Orbit' worksheet, LEO option #1 (Earth radius 6378.14 km): 1439.8 km",
+      "altitudeKm": 400,
+      "elevationDeg": 10,
+      "expectedKm": 1439.8,
+      "tolerance": 0.05
+    },
+    {
+      "id": "slant-amsat-heo",
+      "title": "Slant range, 35786 km altitude, 5 deg elevation",
+      "source": "AMSAT/IARU Link Model v2.5.5 NEUTRON-1, 'Orbit' worksheet, HEO option #2 at apogee (35786 km, 5 deg): 41126.8 km",
+      "altitudeKm": 35786,
+      "elevationDeg": 5,
+      "expectedKm": 41126.8,
+      "tolerance": 0.5
+    },
+    {
+      "id": "slant-500-30",
+      "title": "Slant range, 500 km circular, 30 deg elevation",
+      "source": "Closed form d = R[sqrt(((R+h)/R)^2 - cos^2 e) - sin e] (SMAD 3rd ed. sec. 5.1), R = 6378.137 km; cross-checked by the law of cosines. research/06 quoted 909.6 km (rounded); exact value 909.50 km. PULSE-A ground-station poster quotes ~900 km at 30 deg.",
+      "altitudeKm": 500,
+      "elevationDeg": 30,
+      "expectedKm": 909.5,
+      "tolerance": 0.05
+    }
+  ],
+  "fspl": [
+    {
+      "id": "fspl-435-1440",
+      "title": "FSPL 435.3 MHz at 1440 km",
+      "source": "AMSAT/IARU Link Model v2.5.5 NEUTRON-1, 'Frequency' worksheet, downlink option #4: 148.4 dB",
+      "frequencyMHz": 435.3,
+      "distanceKm": 1440,
+      "expectedDb": 148.4,
+      "tolerance": 0.1
+    },
+    {
+      "id": "fspl-145-1440",
+      "title": "FSPL 145.84 MHz at 1440 km",
+      "source": "AMSAT/IARU Link Model v2.5.5 NEUTRON-1, 'Frequency' worksheet, uplink option #4: 138.9 dB",
+      "frequencyMHz": 145.84,
+      "distanceKm": 1440,
+      "expectedDb": 138.9,
+      "tolerance": 0.1
+    },
+    {
+      "id": "fspl-1269-1440",
+      "title": "FSPL 1269.9 MHz at 1440 km",
+      "source": "AMSAT/IARU Link Model v2.5.5 NEUTRON-1, 'Frequency' worksheet, uplink option #3: 157.7 dB",
+      "frequencyMHz": 1269.9,
+      "distanceKm": 1440,
+      "expectedDb": 157.7,
+      "tolerance": 0.1
+    },
+    {
+      "id": "fspl-2405-1440",
+      "title": "FSPL 2405 MHz at 1440 km",
+      "source": "AMSAT/IARU Link Model v2.5.5 NEUTRON-1, 'Frequency' worksheet, downlink option #3: 163.3 dB",
+      "frequencyMHz": 2405,
+      "distanceKm": 1440,
+      "expectedDb": 163.3,
+      "tolerance": 0.1
+    },
+    {
+      "id": "fspl-identity-1ghz-1km",
+      "title": "FSPL identity: 1000 MHz at 1 km = 32.45 + 60 + 0 = 92.45 dB",
+      "source": "FSPL = 32.45 + 20 log10 f(MHz) + 20 log10 d(km) (SMAD 3rd ed. eq. 13-7 form; constant 20 log10(4*pi*1e9/c) = 32.4478)",
+      "frequencyMHz": 1000,
+      "distanceKm": 1,
+      "expectedDb": 92.448,
+      "tolerance": 0.001
+    }
+  ],
+  "polarization": [
+    {
+      "id": "pol-n1-downlink",
+      "title": "Polarization loss, Tx linear (500 dB AR) vs Rx 1.5 dB AR, 90 deg",
+      "source": "AMSAT/IARU Link Model v2.5.5 NEUTRON-1, 'Polarization Loss' worksheet, downlink: 3.82 dB",
+      "axialRatioTxDb": 500,
+      "axialRatioRxDb": 1.5,
+      "angleDeg": 90,
+      "expectedDb": 3.82,
+      "tolerance": 0.01
+    },
+    {
+      "id": "pol-n1-uplink",
+      "title": "Polarization loss, Tx 3.5 dB AR vs Rx linear (500 dB AR), 90 deg",
+      "source": "AMSAT/IARU Link Model v2.5.5 NEUTRON-1, 'Polarization Loss' worksheet, uplink: 5.10 dB",
+      "axialRatioTxDb": 3.5,
+      "axialRatioRxDb": 500,
+      "angleDeg": 90,
+      "expectedDb": 5.10,
+      "tolerance": 0.01
+    },
+    {
+      "id": "pol-ex-3-3-45",
+      "title": "Polarization loss, 3 dB / 3 dB AR, 45 deg (typical small-satellite case)",
+      "source": "AMSAT/IARU Link Model v2.5.5, 'Polarization Loss' worksheet, example calculations: 0.25 dB",
+      "axialRatioTxDb": 3,
+      "axialRatioRxDb": 3,
+      "angleDeg": 45,
+      "expectedDb": 0.25,
+      "tolerance": 0.01
+    },
+    {
+      "id": "pol-ex-2-30-90",
+      "title": "Polarization loss, Tx 2 dB AR vs Rx linear (30 dB AR), 90 deg",
+      "source": "AMSAT/IARU Link Model v2.5.5, 'Polarization Loss' worksheet, example calculations: 3.79 dB",
+      "axialRatioTxDb": 2,
+      "axialRatioRxDb": 30,
+      "angleDeg": 90,
+      "expectedDb": 3.79,
+      "tolerance": 0.01
+    },
+    {
+      "id": "pol-ex-30-30-45",
+      "title": "Polarization loss, two linear antennas (30 dB AR) at 45 deg",
+      "source": "AMSAT/IARU Link Model v2.5.5, 'Polarization Loss' worksheet, example calculations: 2.99 dB",
+      "axialRatioTxDb": 30,
+      "axialRatioRxDb": 30,
+      "angleDeg": 45,
+      "expectedDb": 2.99,
+      "tolerance": 0.01
+    },
+    {
+      "id": "pol-ex-0-30-90",
+      "title": "Polarization loss, circular Tx vs linear Rx (30 dB AR)",
+      "source": "AMSAT/IARU Link Model v2.5.5, 'Polarization Loss' worksheet, example calculations: 2.74 dB",
+      "axialRatioTxDb": 0,
+      "axialRatioRxDb": 30,
+      "angleDeg": 90,
+      "expectedDb": 2.74,
+      "tolerance": 0.01
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+[
+  {
+    "id": "engine-mass-estcube1",
+    "area": "engine",
+    "title": "ESTCube-1 mass budget roll-up",
+    "source": "S. Lätt et al., \"ESTCube-1 nanosatellite for electric solar wind sail in-orbit technology demonstration\", Proc. Estonian Acad. Sci. 63(2S), 2014, pp. 200–209 (mass budget table). https://kirj.ee/public/proceedings_pdf/2014/issue_2S/Proc-2014-2S-200-209.pdf",
+    "quantity": "Total spacecraft mass (CBE)",
+    "inputs": {
+      "calc": "mass-rollup",
+      "policy": "none",
+      "systemMarginPct": 0,
+      "items": [
+        { "name": "Structure", "mass": "287 g", "maturity": "measured" },
+        { "name": "EPS", "mass": "291 g", "maturity": "measured" },
+        { "name": "CDHS", "mass": "49 g", "maturity": "measured" },
+        { "name": "COM", "mass": "75 g", "maturity": "measured" },
+        { "name": "Payload", "mass": "206 g", "maturity": "measured" },
+        { "name": "Camera", "mass": "30 g", "maturity": "measured" },
+        { "name": "ADCS", "mass": "112 g", "maturity": "measured" }
+      ],
+      "output": "cbe",
+      "outputUnit": "g"
+    },
+    "expected": 1050,
+    "unit": "g",
+    "tolerance": 0.001,
+    "notes": "Subsystem masses as published; they sum exactly to the published 1050 g."
+  },
+  {
+    "id": "engine-mass-esa-margins-mev",
+    "area": "engine",
+    "title": "Maturity-margin roll-up (ESA SRE-PA classes), with quantity",
+    "source": "Margin classes from ESA SRE-PA/2011.097 Issue 1 Rev 3 (2012): 5 % off-the-shelf, 10 % modified, 20 % new design. Expected value hand-computed: 1.0·1.05 + 2·0.5·1.10 + 0.2·1.20 = 2.39 kg.",
+    "quantity": "Root MEV (equipment margins)",
+    "inputs": {
+      "calc": "mass-rollup",
+      "policy": "esa-sre-pa",
+      "systemMarginPct": 20,
+      "rootOwn": { "mass": "0.2 kg", "maturity": "new" },
+      "items": [
+        { "name": "COTS unit", "mass": "1.0 kg", "maturity": "cots" },
+        { "name": "Modified unit", "mass": "0.5 kg", "maturity": "modified", "quantity": 2 }
+      ],
+      "output": "mev",
+      "outputUnit": "kg"
+    },
+    "expected": 2.39,
+    "unit": "kg",
+    "tolerance": 1e-9,
+    "notes": "Root CBE = 2.2 kg."
+  },
+  {
+    "id": "engine-mass-esa-margins-system",
+    "area": "engine",
+    "title": "System margin on top of the rolled-up MEV",
+    "source": "ESA SRE-PA/2011.097 Issue 1 Rev 3 (2012): system mass margin 20 % on top of equipment margins. Hand-computed: 2.39 kg × 1.20 = 2.868 kg.",
+    "quantity": "Total incl. 20 % system margin",
+    "inputs": {
+      "calc": "mass-rollup",
+      "policy": "esa-sre-pa",
+      "systemMarginPct": 20,
+      "rootOwn": { "mass": "0.2 kg", "maturity": "new" },
+      "items": [
+        { "name": "COTS unit", "mass": "1.0 kg", "maturity": "cots" },
+        { "name": "Modified unit", "mass": "0.5 kg", "maturity": "modified", "quantity": 2 }
+      ],
+      "output": "total",
+      "outputUnit": "kg"
+    },
+    "expected": 2.868,
+    "unit": "kg",
+    "tolerance": 1e-9,
+    "notes": "Effective margin = 2.868/2.2 − 1 = 30.36 %."
+  }
+]

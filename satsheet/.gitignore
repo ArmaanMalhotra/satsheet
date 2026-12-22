@@ -1,0 +1,9 @@
+node_modules
+dist
+.venv
+validation/.venv
+test-results
+playwright-report
+*.log
+validation/.cache
+__pycache__

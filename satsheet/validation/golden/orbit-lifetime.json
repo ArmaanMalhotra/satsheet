@@ -1,0 +1,21 @@
+{
+  "id": "orbit-lifetime",
+  "description": "Orbital lifetime checks. Lifetime is dominated by solar activity and real outcomes vary by about x2 around any single estimate, so these golden cases use loose, explicit bands and say what each one actually tests.",
+  "published": {
+    "note": "Secondary source (vendor calculator article), mean solar activity, F10.7 not stated. Pass criterion chosen BEFORE comparing: Satsheet 'moderate' lifetime must lie within [range_low/2, range_high*2]. Satsheet's MSIS F10.7=140 values come out ~2x longer than this source's mid-range, i.e. the source assumes denser 'mean' conditions.",
+    "source": "HawkLogic Systems, 'The FCC 5-year rule: will your CubeSat come down in time?' (2025), lifetime table for a 6U, 8 kg, 0.03 m^2 mean area, B ~ 121 kg/m^2, mean solar activity.",
+    "massKg": 8, "dragAreaM2": 0.03, "cd": 2.2,
+    "rows": [
+      { "altitudeKm": 450, "lowYears": 1, "highYears": 2 },
+      { "altitudeKm": 500, "lowYears": 2, "highYears": 4 },
+      { "altitudeKm": 550, "lowYears": 5, "highYears": 8 },
+      { "altitudeKm": 600, "lowYears": 12, "highYears": 20 }
+    ]
+  },
+  "modelSpread": {
+    "note": "Satsheet NRLMSIS 2.1 'moderate' vs Vallado (2013) Table 8-4 exponential atmosphere (CIRA-72 mean). Different models of similar mean conditions; tolerance: ratio within a factor of 1.5. This tests that the density table is sane, not that either is 'true'.",
+    "source": "D. A. Vallado, Fundamentals of Astrodynamics and Applications, 4th ed. (2013), Table 8-4.",
+    "massKg": 4, "dragAreaM2": 0.03, "cd": 2.2,
+    "altitudesKm": [400, 500, 600]
+  }
+}

@@ -1,0 +1,40 @@
+[
+  {
+    "id": "thermal-flat-plate-1au",
+    "area": "engine",
+    "title": "Sun-facing flat plate at 1 AU, α = ε = 1, radiating from both sides",
+    "source": "Radiative equilibrium α·S·A = ε·σ·(2A)·T⁴ (D. G. Gilmore, Spacecraft Thermal Control Handbook Vol. I, 2nd ed., Aerospace Press 2002, ch. 2; SMAD 3rd ed. §11.5). S = 1361 W/m² (Kopp & Lean 2011), σ = 5.670374419e-8 W m⁻² K⁻⁴ (CODATA 2018). T = (S/2σ)^¼ = 331.0 K = 57.83 °C.",
+    "quantity": "Hot-case equilibrium temperature",
+    "inputs": {
+      "calc": "thermal",
+      "case": "hot",
+      "absorptivity": "1", "emissivity": "1",
+      "sunAreaM2": "1 m^2", "earthAreaM2": "0 m^2", "radiatingAreaM2": "2 m^2",
+      "solarFlux": "1361 W/m^2", "albedo": "0", "earthIr": "0 W/m^2",
+      "altitudeKm": 500, "eclipseFraction": 0, "internalW": 0
+    },
+    "expected": 57.83,
+    "unit": "°C",
+    "tolerance": 0.05,
+    "notes": "Classic textbook result (~58 °C) for an isolated black plate facing the Sun; Earth terms set to zero."
+  },
+  {
+    "id": "thermal-1u-cube-500km-hot",
+    "area": "engine",
+    "title": "1U cube, 500 km, hot case with Earth albedo and IR",
+    "source": "Single-node balance per Gilmore (2002) ch. 2/5: Q = α·S·A_sun + α·S·a·A_e·F + ε·q_IR·A_e·F + Q_int, F = (R/(R+h))², T = (Q/(ε·σ·A_rad))^¼. Hot-case environment S = 1414 W/m², a = 0.35, q_IR = 258 W/m² (Gilmore Table 2.3-class values). Hand-computed: F = 0.8599, Q = 13.812 W, T = 266.90 K = −6.25 °C.",
+    "quantity": "Hot-case equilibrium temperature",
+    "inputs": {
+      "calc": "thermal",
+      "case": "hot",
+      "absorptivity": "0.6", "emissivity": "0.8",
+      "sunAreaM2": "0.01 m^2", "earthAreaM2": "0.01 m^2", "radiatingAreaM2": "0.06 m^2",
+      "solarFlux": "1414 W/m^2", "albedo": "0.35", "earthIr": "258 W/m^2",
+      "altitudeKm": 500, "eclipseFraction": 0, "internalW": 1
+    },
+    "expected": -6.25,
+    "unit": "°C",
+    "tolerance": 0.01,
+    "notes": "Exercises the full engine path: expression parsing, power-budget mode load as internal dissipation, view factor."
+  }
+]

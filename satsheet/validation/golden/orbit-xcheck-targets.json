@@ -1,0 +1,309 @@
+{
+ "id": "orbit-xcheck-targets",
+ "provenance": {
+  "generator": "validation/reference_python/generate_target_fixtures.py",
+  "skyfield": "1.55",
+  "sgp4": "2.27",
+  "ephemeris": "JPL DE421",
+  "nadir": "geocentric (-r_sat)",
+  "elevation": "geometric, no refraction",
+  "search": "10 s sampling + golden-section + bisection to 1 ms"
+ },
+ "cases": [
+  {
+   "caseId": "elem-500-51.6-raan0",
+   "orbitSpec": {
+    "source": "elements",
+    "elements": {
+     "altitudeKm": 500,
+     "eccentricity": 0.0,
+     "inclinationDeg": 51.6,
+     "raanDeg": 0.0,
+     "argPerigeeDeg": 0.0,
+     "meanAnomalyDeg": 0.0,
+     "epoch": "2026-12-21T00:00:00Z"
+    },
+    "analysis": {
+     "startUtc": "2026-12-21T00:00:00Z",
+     "durationDays": 14,
+     "missionDays": 30,
+     "shadowModel": "conical-umbra"
+    }
+   },
+   "satelliteInput": {
+    "source": "sgp4init",
+    "gravity": "WGS72",
+    "opsmode": "i",
+    "epochJd": 2461395.5,
+    "noKozaiRadPerMin": 0.06640700678009644,
+    "meanMotionRevPerDay": 15.219364874384674,
+    "eccentricity": 0.0,
+    "inclinationDeg": 51.6,
+    "raanDeg": 0.0,
+    "argPerigeeDeg": 0.0,
+    "meanAnomalyDeg": 0.0,
+    "bstar": 0.0
+   },
+   "targets": [
+    {
+     "target": {
+      "id": "chi",
+      "name": "Chicago (daylight, 50 deg off-nadir)",
+      "latDeg": 41.88,
+      "lonDeg": -87.63,
+      "maxOffNadirDeg": 50.0,
+      "minSunElevationDeg": 10.0
+     },
+     "accesses": [
+      {
+       "startSec": 1112759.3991088867,
+       "endSec": 1112781.310119629,
+       "startClipped": false,
+       "endClipped": false,
+       "start": "2027-01-02T21:05:59.399097Z",
+       "end": "2027-01-02T21:06:21.310102Z"
+      },
+      {
+       "startSec": 1197849.9612426758,
+       "endSec": 1197894.035949707,
+       "startClipped": false,
+       "endClipped": false,
+       "start": "2027-01-03T20:44:09.961258Z",
+       "end": "2027-01-03T20:44:54.035934Z"
+      }
+     ]
+    },
+    {
+     "target": {
+      "id": "chi-any",
+      "name": "Chicago (any light, 35 deg off-nadir)",
+      "latDeg": 41.88,
+      "lonDeg": -87.63,
+      "maxOffNadirDeg": 35.0,
+      "minSunElevationDeg": null
+     },
+     "accesses": [
+      {
+       "startSec": 30195.252380371094,
+       "endSec": 30278.43719482422,
+       "startClipped": false,
+       "endClipped": false,
+       "start": "2026-12-21T08:23:15.252393Z",
+       "end": "2026-12-21T08:24:38.437176Z"
+      },
+      {
+       "startSec": 115296.10748291016,
+       "endSec": 115381.62384033203,
+       "startClipped": false,
+       "endClipped": false,
+       "start": "2026-12-22T08:01:36.107478Z",
+       "end": "2026-12-22T08:03:01.623852Z"
+      },
+      {
+       "startSec": 200397.03643798828,
+       "endSec": 200484.72686767578,
+       "startClipped": false,
+       "endClipped": false,
+       "start": "2026-12-23T07:39:57.036432Z",
+       "end": "2026-12-23T07:41:24.726883Z"
+      },
+      {
+       "startSec": 285498.0337524414,
+       "endSec": 285587.7505493164,
+       "startClipped": false,
+       "endClipped": false,
+       "start": "2026-12-24T07:18:18.033741Z",
+       "end": "2026-12-24T07:19:47.750535Z"
+      },
+      {
+       "startSec": 370599.09576416016,
+       "endSec": 370690.6997680664,
+       "startClipped": false,
+       "endClipped": false,
+       "start": "2026-12-25T06:56:39.095745Z",
+       "end": "2026-12-25T06:58:10.699755Z"
+      },
+      {
+       "startSec": 455700.2182006836,
+       "endSec": 455793.5775756836,
+       "startClipped": false,
+       "endClipped": false,
+       "start": "2026-12-26T06:35:00.218220Z",
+       "end": "2026-12-26T06:36:33.577561Z"
+      },
+      {
+       "startSec": 540801.3986206055,
+       "endSec": 540896.3870239258,
+       "startClipped": false,
+       "endClipped": false,
+       "start": "2026-12-27T06:13:21.398630Z",
+       "end": "2026-12-27T06:14:56.387011Z"
+      },
+      {
+       "startSec": 625902.633972168,
+       "endSec": 625999.1311645508,
+       "startClipped": false,
+       "endClipped": false,
+       "start": "2026-12-28T05:51:42.633959Z",
+       "end": "2026-12-28T05:53:19.131162Z"
+      },
+      {
+       "startSec": 711003.923034668,
+       "endSec": 711101.8112182617,
+       "startClipped": false,
+       "endClipped": false,
+       "start": "2026-12-29T05:30:03.923039Z",
+       "end": "2026-12-29T05:31:41.811223Z"
+      },
+      {
+       "startSec": 796105.2633666992,
+       "endSec": 796204.4290161133,
+       "startClipped": false,
+       "endClipped": false,
+       "start": "2026-12-30T05:08:25.263376Z",
+       "end": "2026-12-30T05:10:04.429002Z"
+      },
+      {
+       "startSec": 881206.6537475586,
+       "endSec": 881306.9869995117,
+       "startClipped": false,
+       "endClipped": false,
+       "start": "2026-12-31T04:46:46.653763Z",
+       "end": "2026-12-31T04:48:26.986995Z"
+      },
+      {
+       "startSec": 966308.092956543,
+       "endSec": 966409.485168457,
+       "startClipped": false,
+       "endClipped": false,
+       "start": "2027-01-01T04:25:08.092953Z",
+       "end": "2027-01-01T04:26:49.485161Z"
+      },
+      {
+       "startSec": 1051409.5791625977,
+       "endSec": 1051511.925354004,
+       "startClipped": false,
+       "endClipped": false,
+       "start": "2027-01-02T04:03:29.579176Z",
+       "end": "2027-01-02T04:05:11.925352Z"
+      },
+      {
+       "startSec": 1136511.1129760742,
+       "endSec": 1136614.3087768555,
+       "startClipped": false,
+       "endClipped": false,
+       "start": "2027-01-03T03:41:51.112994Z",
+       "end": "2027-01-03T03:43:34.308773Z"
+      }
+     ]
+    },
+    {
+     "target": {
+      "id": "nbo",
+      "name": "Nairobi (any light, 45 deg off-nadir)",
+      "latDeg": -1.29,
+      "lonDeg": 36.82,
+      "maxOffNadirDeg": 45.0,
+      "minSunElevationDeg": null
+     },
+     "accesses": [
+      {
+       "startSec": 14237.948303222656,
+       "endSec": 14282.457580566406,
+       "startClipped": false,
+       "endClipped": false,
+       "start": "2026-12-21T03:57:17.948321Z",
+       "end": "2026-12-21T03:58:02.457595Z"
+      },
+      {
+       "startSec": 99357.31719970703,
+       "endSec": 99366.7221069336,
+       "startClipped": false,
+       "endClipped": false,
+       "start": "2026-12-22T03:35:57.317206Z",
+       "end": "2026-12-22T03:36:06.722104Z"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "caseId": "elem-550-sso-ltan1030",
+   "orbitSpec": {
+    "source": "elements",
+    "elements": {
+     "altitudeKm": 550,
+     "eccentricity": 0.0,
+     "inclinationDeg": 0.0,
+     "raanDeg": 0.0,
+     "argPerigeeDeg": 0.0,
+     "meanAnomalyDeg": 0.0,
+     "epoch": "2026-12-21T00:00:00Z",
+     "ssoLtanHours": 10.5
+    },
+    "analysis": {
+     "startUtc": "2026-12-21T00:00:00Z",
+     "durationDays": 14,
+     "missionDays": 30,
+     "shadowModel": "conical-umbra"
+    }
+   },
+   "satelliteInput": {
+    "source": "sgp4init",
+    "gravity": "WGS72",
+    "opsmode": "i",
+    "epochJd": 2461395.5,
+    "noKozaiRadPerMin": 0.06568942157314812,
+    "meanMotionRevPerDay": 15.054906459188034,
+    "eccentricity": 0.0,
+    "inclinationDeg": 97.59295502837807,
+    "raanDeg": 247.07910892815926,
+    "argPerigeeDeg": 0.0,
+    "meanAnomalyDeg": 0.0,
+    "bstar": 0.0
+   },
+   "targets": [
+    {
+     "target": {
+      "id": "sah",
+      "name": "Sahara (daylight, 40 deg off-nadir)",
+      "latDeg": 23.4,
+      "lonDeg": 25.7,
+      "maxOffNadirDeg": 40.0,
+      "minSunElevationDeg": 0.0
+     },
+     "accesses": [
+      {
+       "startSec": 982333.7905883789,
+       "endSec": 982361.7459106445,
+       "startClipped": false,
+       "endClipped": false,
+       "start": "2027-01-01T08:52:13.790579Z",
+       "end": "2027-01-01T08:52:41.745930Z"
+      },
+      {
+       "startSec": 1068444.553527832,
+       "endSec": 1068534.5065307617,
+       "startClipped": false,
+       "endClipped": false,
+       "start": "2027-01-02T08:47:24.553524Z",
+       "end": "2027-01-02T08:48:54.506526Z"
+      },
+      {
+       "startSec": 1154573.4048461914,
+       "endSec": 1154689.3869018555,
+       "startClipped": false,
+       "endClipped": false,
+       "start": "2027-01-03T08:42:53.404844Z",
+       "end": "2027-01-03T08:44:49.386915Z"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "tolerances": {
+  "edgeSec": 2.0,
+  "count": 0
+ }
+}

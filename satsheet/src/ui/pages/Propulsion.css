@@ -1,0 +1,53 @@
+/* Propulsion & lifetime page */
+.prop-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 1180px) { .prop-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.prop-kpi-pass { box-shadow: inset 0 2px 0 var(--pass), var(--shadow-sm); }
+.prop-kpi-fail { box-shadow: inset 0 2px 0 var(--fail), var(--shadow-sm); }
+.prop-warnings { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.prop-section { margin-top: 22px; }
+.prop-section svg { color: var(--text-3); }
+.prop-grid { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(300px, 1fr); gap: 12px; align-items: start; }
+@media (max-width: 1240px) { .prop-grid { grid-template-columns: 1fr; } }
+.prop-tbl-scroll { overflow-x: auto; }
+.prop-tbl td { height: 38px; }
+.prop-tbl tbody tr:hover td { background: transparent; }
+.prop-tbl td.strong { font-weight: 600; }
+.prop-tbl tfoot td { height: 32px; border-top: 1px solid var(--border-strong); }
+.prop-inline { min-width: 180px; height: 28px; }
+.input.prop-inline:not(:focus) { border-color: transparent; background: transparent; }
+.input.prop-inline:not(:focus):hover { border-color: var(--border); background: var(--bg-input); }
+.prop-kind { width: 150px; height: 28px; }
+.prop-param { display: inline-flex; align-items: center; gap: 6px; color: var(--text-3); font-size: 12px; }
+.prop-num { display: inline-flex; align-items: center; gap: 4px; }
+.prop-num .input { height: 28px; text-align: right; }
+.prop-num span { color: var(--text-3); font-size: 11.5px; }
+.prop-card-warn { display: flex; flex-direction: column; gap: 6px; }
+.prop-field { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; align-items: center; min-height: 30px; }
+.prop-field-label { font-size: 12px; color: var(--text-2); display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.prop-bars { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 2px; padding-top: 10px; border-top: 1px solid var(--border); }
+.prop-bar-row { display: grid; grid-template-columns: 70px 1fr 86px; align-items: center; gap: 10px; font-size: 12px; color: var(--text-2); }
+.prop-bar-row .num { text-align: right; color: var(--text); }
+.prop-track { height: 12px; background: var(--bg-sunken); border-radius: 3px; position: relative; overflow: hidden; }
+.prop-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; transition: width 0.25s; }
+.prop-fill.req { background: var(--chart-1); }
+.prop-fill.ok { background: var(--chart-2); }
+.prop-fill.bad { background: var(--fail); }
+.prop-derived { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-2); padding-top: 8px; border-top: 1px solid var(--border); }
+
+/* decay chart */
+.dc-wrap { position: relative; width: 100%; }
+.chart .dc-unit { font-size: 10px; font-weight: 600; }
+.chart .dc-line { fill: none; stroke: var(--chart-1); stroke-width: 2; stroke-linejoin: round; }
+.chart .dc-line.exceeds { stroke: var(--chart-1); }
+.chart .dc-reentry { stroke: var(--text-3); stroke-dasharray: 2 3; }
+.chart .dc-note { font-size: 10px; fill: var(--text-3); }
+.chart .dc-over { fill: var(--fail); opacity: 0.05; }
+.chart .dc-limit { stroke: var(--fail); stroke-width: 1.5; stroke-dasharray: 5 3; }
+.chart .dc-limit-label { font-size: 10.5px; fill: var(--fail); font-weight: 600; }
+.chart .dc-end { fill: var(--bg-elev); stroke: var(--chart-1); stroke-width: 2; }
+.chart .dc-end-label { font-size: 10.5px; fill: var(--text); font-weight: 600; }
+.chart .dc-cross { stroke: var(--border-strong); }
+.chart .dc-dot { fill: var(--chart-1); stroke: var(--bg-elev); stroke-width: 2; }
+.dc-tip { position: absolute; pointer-events: none; background: var(--bg-elev); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow-lg); padding: 6px 10px; width: 160px; font-size: 12px; }
+.dc-tip-row { display: flex; justify-content: space-between; color: var(--text-2); }
+.dc-tip-row .num { color: var(--text); }

@@ -1,0 +1,36 @@
+.export-status { display: flex; gap: 28px; padding: 12px 18px; flex-wrap: wrap; align-items: center; }
+.export-status-item { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.export-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
+@media (max-width: 1100px) { .export-grid { grid-template-columns: 1fr; } }
+.export-card { padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+.export-card-top { display: flex; align-items: center; gap: 12px; }
+.export-card-top h2 { font-size: 15px; margin-bottom: 3px; }
+.export-icon { width: 44px; height: 44px; border-radius: 10px; display: grid; place-items: center; flex: none; }
+.export-icon.tone-green { background: #dcfce7; color: #15803d; }
+.export-icon.tone-red { background: #fee2e2; color: #b91c1c; }
+.export-icon.tone-blue { background: var(--accent-soft); color: var(--accent); }
+[data-theme='dark'] .export-icon.tone-green { background: var(--pass-soft); color: var(--pass); }
+[data-theme='dark'] .export-icon.tone-red { background: var(--fail-soft); color: var(--fail); }
+.export-desc { color: var(--text-2); font-size: 12.5px; min-height: 36px; }
+.export-list-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-3); font-weight: 600; }
+.export-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--text-2); flex: 1; }
+.export-list li { display: flex; align-items: center; gap: 7px; }
+.export-list li::before { content: ''; width: 4px; height: 4px; border-radius: 50%; background: var(--border-strong); flex: none; }
+.export-action { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
+.export-privacy { margin-top: 14px; }
+
+.export-opts { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 12px; margin-bottom: 12px; }
+@media (max-width: 1240px) { .export-opts { grid-template-columns: minmax(0, 1fr); } }
+.export-review { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; }
+.export-review > .field:first-child { grid-column: 1 / -1; }
+.export-incl { display: flex; flex-direction: column; gap: 12px; }
+.export-incl .checkbox { align-items: flex-start; line-height: 1.4; }
+.export-incl .checkbox input { margin-top: 3px; }
+.export-incl-row { display: flex; align-items: flex-start; gap: 10px; justify-content: space-between; }
+.export-incl-sel { width: 150px; flex: none; height: 26px; }
+
+.export-examples { margin-bottom: 12px; }
+.export-examples-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; }
+.export-example { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); text-decoration: none; font-size: 12.5px; background: var(--bg-elev); }
+.export-example:hover { border-color: var(--accent); background: var(--accent-soft); }
+.export-example svg { color: var(--text-3); flex: none; }

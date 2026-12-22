@@ -1,0 +1,74 @@
+[
+  {
+    "id": "units-cubesat-u",
+    "area": "engine",
+    "title": "1 U CubeSat volume",
+    "source": "CubeSat Design Specification (Cal Poly), 1U = 10 cm × 10 cm × 11.35 cm.",
+    "quantity": "Volume of \"1 U\"",
+    "inputs": { "calc": "unit", "expr": "1 U", "outputUnit": "cm^3" },
+    "expected": 1135,
+    "unit": "cm^3",
+    "tolerance": 1e-9,
+    "notes": ""
+  },
+  {
+    "id": "units-wh-to-j",
+    "area": "engine",
+    "title": "Watt-hour to joule",
+    "source": "BIPM SI Brochure, 9th ed. (2019): 1 Wh = 3600 J.",
+    "quantity": "38.5 Wh in J",
+    "inputs": { "calc": "unit", "expr": "38.5 Wh", "outputUnit": "J" },
+    "expected": 138600,
+    "unit": "J",
+    "tolerance": 1e-6,
+    "notes": ""
+  },
+  {
+    "id": "units-pound",
+    "area": "engine",
+    "title": "International avoirdupois pound",
+    "source": "NIST SP 811 (2008), Appendix B: 1 lb = 0.45359237 kg (exact).",
+    "quantity": "1 lb in kg",
+    "inputs": { "calc": "unit", "expr": "1 lb", "outputUnit": "kg" },
+    "expected": 0.45359237,
+    "unit": "kg",
+    "tolerance": 1e-12,
+    "notes": ""
+  },
+  {
+    "id": "units-gigabyte",
+    "area": "engine",
+    "title": "Gigabyte to bits (decimal prefixes)",
+    "source": "IEC 80000-13:2008: 1 B = 8 bit, G = 10^9.",
+    "quantity": "8 GB in bit",
+    "inputs": { "calc": "unit", "expr": "8 GB", "outputUnit": "bit" },
+    "expected": 64000000000,
+    "unit": "bit",
+    "tolerance": 1e-3,
+    "notes": ""
+  },
+  {
+    "id": "units-mah",
+    "area": "engine",
+    "title": "Battery energy from charge × voltage",
+    "source": "BIPM SI Brochure, 9th ed.: 1 Ah = 3600 C, 1 C·V = 1 J. 2600 mAh × 7.4 V = 19.24 Wh.",
+    "quantity": "2600 mAh × 7.4 V in Wh",
+    "inputs": { "calc": "unit", "expr": "2600 mAh * 7.4 V", "outputUnit": "Wh" },
+    "expected": 19.24,
+    "unit": "Wh",
+    "tolerance": 1e-9,
+    "notes": "SE01 2U battery (Nieto-Peroy & Emami 2019) uses 7.4 V, 2600 mAh."
+  },
+  {
+    "id": "units-irradiance",
+    "area": "engine",
+    "title": "Compound unit arithmetic: flux × area × efficiency",
+    "source": "Dimensional analysis: 1361 W/m^2 × 0.0845 m^2 × 0.295 = 33.926 W (hand-computed).",
+    "quantity": "Array power",
+    "inputs": { "calc": "unit", "expr": "1361 W/m^2 * 845 cm^2 * 29.5 %", "outputUnit": "W" },
+    "expected": 33.926328,
+    "unit": "W",
+    "tolerance": 0.0001,
+    "notes": ""
+  }
+]
