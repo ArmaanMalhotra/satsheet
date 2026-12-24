@@ -1,5 +1,6 @@
 import type { CheckStatus, Evaluation, Project } from '../../model/types';
 import { Weight, Zap, Database, Radio, ListChecks, Orbit, AlertTriangle, ArrowRight, Battery, CircleCheck } from '../components/icons';
+import { useDisposalPlan } from '../lib/disposal';
 import { useDerived } from '../state/derived';
 import { useUi } from '../state/ui';
 import { Donut } from '../charts/Donut';
@@ -9,7 +10,9 @@ import { NotReady } from '../components/NotReady';
 import { InfoTip, Tip } from '../components/Tooltip';
 import { fmtFixed, fmtFrac, fmtNum, fmtPct, fmtQ, fmtSigned } from '../lib/format';
 import { useMemo } from 'react';
+import { budgetProblem } from '../../model/incomplete';
 import { compareEvaluations, countChanges, diffProjects, evaluateProject } from '../../engine';
+import { missionLengthNotes } from '../../engine/consistency';
 import { computeLink } from '../../link';
 import { ThermometerSun, Rocket, GitBranch } from '../components/icons';
 import './Overview.css';
@@ -55,6 +58,13 @@ export function OverviewPage() {
   const maxDod = pw.battery.maxDodPct;
   const data = ev.data;
 
+  const massProblem = budgetProblem(ev, 'mass');
+  const powerProblem = budgetProblem(ev, 'power');
+  // With nothing entered yet a margin is meaningless: show a dash, not a green infinity.
+  const noLoad = !powerProblem && sc.energyConsumedWh === 0;
+  const dataProblem = budgetProblem(ev, 'data');
+  const noData = !dataProblem && data.generatedBitsPerDay === 0;
+
   const counts: Record<CheckStatus, number> = { pass: 0, warn: 0, fail: 0, error: 0, unchecked: 0 };
   for (const r of Object.values(ev.requirements)) counts[r.status]++;
   const nReq = project.requirements.length;
@@ -66,6 +76,8 @@ export function OverviewPage() {
   const worstLink = links.length ? links.reduce((a, b) => (a.marginDb < b.marginDb ? a : b)) : null;
   const msgs = [
     ...ev.errors.map((e) => ({ kind: 'error' as const, where: e.where, text: e.message })),
+    ...(mass.missing ? [{ kind: 'warn' as const, where: 'Mass', text: `No mass entered for ${mass.missing.slice(0, 6).join(', ')}${mass.missing.length > 6 ? ` and ${mass.missing.length - 6} more` : ''}. The totals are too low, and mass requirements stay unchecked. Enter 0 g for a part that has none of its own.` }] : []),
+    ...missionLengthNotes(project).map((w) => ({ kind: 'warn' as const, where: 'Mission length', text: w })),
     ...pw.warnings.map((w) => ({ kind: 'warn' as const, where: 'Power', text: w })),
     ...data.warnings.map((w) => ({ kind: 'warn' as const, where: 'Data', text: w })),
     ...(orbit?.warnings ?? []).map((w) => ({ kind: 'warn' as const, where: 'Orbit', text: w })),
@@ -86,12 +98,13 @@ export function OverviewPage() {
         {/* Mass */}
         <div className="card card-pad card-clickable" onClick={() => go('tree')} data-testid="kpi-mass">
           <div className="kpi-label">
-            <Weight size={14} /> Dry mass incl. margins
+            <Weight size={14} /> Total mass incl. margins
           </div>
           <div className="kpi-value" data-testid="kpi-mass-value">
             {fmtNum(mass.totalWithSystemMargin, 4)}
             <span className="unit">kg</span>
           </div>
+          <Incomplete reason={massProblem ?? (mass.missing ? `Not final: no mass for ${mass.missing.length} part${mass.missing.length > 1 ? 's' : ''}` : null)} />
           <div className="mass-meter">
             <div className="meter">
               <div className="meter-fill b" style={{ width: `${(mass.totalMev / massMax) * 100}%` }} />
@@ -116,7 +129,7 @@ export function OverviewPage() {
             {limit && (
               <div className="kpi-row">
                 <span className="k">{limit.label}</span>
-                <span className={`v ${tone(mass.totalWithSystemMargin <= limit.si, (limit.si - mass.totalWithSystemMargin) / limit.si < 0.05)}`}>
+                <span className={`v ${tone(massProblem ? null : mass.totalWithSystemMargin <= limit.si, (limit.si - mass.totalWithSystemMargin) / limit.si < 0.05)}`}>
                   {fmtQ(limit.si, 'kg', 'kg')}
                 </span>
               </div>
@@ -130,13 +143,19 @@ export function OverviewPage() {
             <Zap size={14} /> Power margin (scenario)
             <InfoTip text="Energy balance per orbit for the nominal mission scenario, after path efficiencies (SMAD §11.4). Positive = power-positive." />
           </div>
-          <div className={`kpi-value ${tone(sc.positive, sc.marginPct < 10)}`} data-testid="kpi-power-value">
-            {fmtSigned(sc.marginPct, 1)}
-            <span className="unit">%</span>
+          <div className={`kpi-value ${tone(powerProblem || noLoad ? null : sc.positive, sc.marginPct < 10)}`} data-testid="kpi-power-value">
+            {noLoad ? '—' : fmtSigned(sc.marginPct, 1)}
+            {!noLoad && <span className="unit">%</span>}
           </div>
-          <div className="kpi-sub">
-            {sc.positive ? 'Power-positive' : 'Power-negative'} · {fmtSigned(sc.energyBalanceWh, 2)} Wh / orbit
-          </div>
+          {powerProblem ? (
+            <Incomplete reason={powerProblem} />
+          ) : noLoad ? (
+            <div className="kpi-sub">No loads entered yet</div>
+          ) : (
+            <div className="kpi-sub">
+              {sc.positive ? 'Power-positive' : 'Power-negative'} · {fmtSigned(sc.energyBalanceWh, 2)} Wh / orbit
+            </div>
+          )}
           <div className="kpi-rows">
             <div className="kpi-row">
               <span className="k">Avg load / generation</span>
@@ -148,7 +167,7 @@ export function OverviewPage() {
               <span className="k">
                 Depth of discharge
               </span>
-              <span className={`v ${tone(sc.dodPct <= maxDod, sc.dodPct > 0.85 * maxDod)}`}>
+              <span className={`v ${tone(powerProblem || noLoad ? null : sc.dodPct <= maxDod, sc.dodPct > 0.85 * maxDod)}`}>
                 {fmtPct(sc.dodPct, 1)} <span className="muted">/ {fmtFixed(maxDod, 0)} max</span>
               </span>
             </div>
@@ -164,11 +183,11 @@ export function OverviewPage() {
           <div className="kpi-label">
             <Database size={14} /> Data margin (per day)
           </div>
-          <div className={`kpi-value ${tone(data.marginPct >= 0, data.marginPct < 20)}`}>
-            {Number.isFinite(data.marginPct) ? fmtSigned(data.marginPct, 0) : '∞'}
-            <span className="unit">%</span>
+          <div className={`kpi-value ${tone(dataProblem || noData ? null : data.marginPct >= 0, data.marginPct < 20)}`}>
+            {noData ? '—' : Number.isFinite(data.marginPct) ? fmtSigned(data.marginPct, 0) : '∞'}
+            {!noData && <span className="unit">%</span>}
           </div>
-          <div className="kpi-sub">Downlink capacity vs data generated</div>
+          {dataProblem ? <Incomplete reason={dataProblem} /> : <div className="kpi-sub">{noData ? 'No data generation entered yet' : 'Downlink capacity vs data generated'}</div>}
           <div className="kpi-rows">
             <div className="kpi-row">
               <span className="k">Generated</span>
@@ -339,7 +358,9 @@ export function OverviewPage() {
             </button>
           </div>
           <div className="card-body attn">
-            {failing.length === 0 && counts.warn === 0 ? (
+            {counts.pass + counts.warn + counts.fail + counts.error === 0 ? (
+              <div className="muted small">{nReq ? 'No requirement has a check yet.' : 'No requirements yet. Add them on the Requirements page.'}</div>
+            ) : failing.length === 0 && counts.warn === 0 ? (
               <div className="all-good">
                 <CircleCheck size={16} /> All checked requirements pass.
               </div>
@@ -354,11 +375,7 @@ export function OverviewPage() {
                       <StatusPill status={re.status} compact />
                       <span className="mono small">{r.identifier}</span>
                       <span className="grow ellipsis">{r.title}</span>
-                      {re.left !== undefined && re.right !== undefined && re.unit !== undefined && (
-                        <span className="num small muted">
-                          {fmtQ(re.left, re.unit)} {r.check?.op} {fmtQ(re.right, re.unit)}
-                        </span>
-                      )}
+                      {re.left !== undefined && re.right !== undefined && <span className="num small muted">{re.message}</span>}
                     </div>
                   );
                 })
@@ -404,6 +421,16 @@ function worstMode(ev: Evaluation): string {
   return `${w.name} ${fmtSigned(w.continuous.marginPct, 0)} %`;
 }
 
+/** Shown in place of a pass/fail line when an input of the budget could not be evaluated. */
+function Incomplete({ reason }: { reason: string | null }) {
+  if (!reason) return null;
+  return (
+    <div className="kpi-sub txt-fail" data-testid="kpi-incomplete">
+      Incomplete: a value could not be read. <span className="muted">{reason}</span>
+    </div>
+  );
+}
+
 function Stat({ k, v }: { k: string; v: string }) {
   return (
     <div className="ostat">
@@ -416,6 +443,8 @@ function Stat({ k, v }: { k: string; v: string }) {
 /* ---------------- Phase 2 cards: thermal, propulsion/lifetime, baseline ---------------- */
 function Phase2Cards() {
   const { project, evaluation } = useDerived();
+  const plan = useDisposalPlan();
+  const limitYears = project.lifetime?.limitYears ?? 5;
   const go = useUi((s) => s.go);
   const latest = project.baselines?.length ? project.baselines[project.baselines.length - 1] : null;
   const baselineInfo = useMemo(() => {
@@ -469,10 +498,10 @@ function Phase2Cards() {
       {(dv || lt) && (
         <div className="card card-pad card-clickable" onClick={() => go('propulsion')} data-testid="kpi-propulsion">
           <div className="kpi-label">
-            <Rocket size={14} /> {lt ? 'Orbital lifetime' : 'Δv budget'}
+            <Rocket size={14} /> {lt ? `Orbital lifetime${plan.planned ? ' by drag alone' : ''}` : 'Δv budget'}
           </div>
           {lt ? (
-            <div className={`kpi-value ${lt.compliant ? 'txt-pass' : 'txt-fail'}`}>
+            <div className={`kpi-value ${plan.drag === 'pass' ? 'txt-pass' : plan.planned || plan.drag === 'unchecked' ? '' : 'txt-fail'}`}>
               {Number.isFinite(lt.lifetimeYears) ? fmtFixed(lt.lifetimeYears, 1) : '—'}
               <span className="unit">years</span>
             </div>
@@ -485,10 +514,19 @@ function Phase2Cards() {
           <div className="kpi-rows">
             {lt && (
               <div className="kpi-row">
-                <span className="k">Disposal rule ({project.lifetime?.limitYears ?? 5} yr)</span>
-                <span className={`v ${lt.compliant ? 'txt-pass' : 'txt-fail'}`}>{lt.compliant ? 'Compliant' : 'Exceeds'}</span>
+                <span className="k">Disposal rule ({limitYears} yr){plan.planned ? ', no burn' : ''}</span>
+                <span className={`v ${plan.drag === 'pass' ? 'txt-pass' : plan.planned || plan.drag === 'unchecked' ? 'txt-warn' : 'txt-fail'}`}>{plan.drag === 'pass' ? 'Compliant' : plan.drag === 'fail' ? 'Exceeds' : 'Not final'}</span>
               </div>
             )}
+            {lt && plan.planned && (
+              <div className="kpi-row" data-testid="kpi-disposal-burn">
+                <span className="k">After the deorbit burn</span>
+                <span className={`v ${plan.burn === 'pass' ? 'txt-pass' : plan.burn === 'fail' ? 'txt-fail' : 'txt-warn'}`} title={plan.problem ?? undefined}>
+                  {plan.burn === 'unchecked' ? 'Not confirmed' : `${plan.years === null ? '—' : fmtFixed(plan.years, 1)} years`}
+                </span>
+              </div>
+            )}
+            {lt && plan.problem && <div className="small txt-warn" data-testid="kpi-disposal-problem">{plan.problem}.</div>}
             {dv && (
               <>
                 <div className="kpi-row">
@@ -502,7 +540,7 @@ function Phase2Cards() {
                 {dv.propellantMarginPct !== undefined && (
                   <div className="kpi-row">
                     <span className="k">Propellant margin</span>
-                    <span className={`v ${dv.propellantMarginPct >= 0 ? 'txt-pass' : 'txt-fail'}`}>{fmtSigned(dv.propellantMarginPct, 0)} %</span>
+                    <span className={`v ${dv.propellantMarginPct < 0 ? 'txt-fail' : evaluation.mass.missing ? 'txt-warn' : 'txt-pass'}`}>{fmtSigned(dv.propellantMarginPct, 0)} %</span>
                   </div>
                 )}
               </>

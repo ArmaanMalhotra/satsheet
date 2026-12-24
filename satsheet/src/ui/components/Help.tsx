@@ -22,7 +22,7 @@ export const PAGE_HELP: Record<PageId, { title: string; text: string; tips: stri
   orbit: {
     title: 'Orbit',
     text: 'Propagate the orbit (SGP4) from elements, a TLE or CelesTrak. Eclipse fraction, beta angle and ground-station passes feed the power and data budgets automatically.',
-    tips: ['Add imaging targets to get access windows and revisit times.', 'Use the altitude trade to see eclipse, contact and lifetime versus altitude.'],
+    tips: ['Add imaging targets to get access windows and revisit times.', 'Use the altitude trade to see eclipse, contact and lifetime versus altitude.', '“Which ground stations should I rent?” finds the fewest commercial sites that bring your data down.'],
   },
   links: {
     title: 'Link budget',
@@ -34,6 +34,21 @@ export const PAGE_HELP: Record<PageId, { title: string; text: string; tips: stri
     text: 'Data generated per day by each mode versus what your ground stations can downlink, plus how long onboard storage lasts.',
     tips: ['Pick the downlink link so a change in the link budget flows through.'],
   },
+  sim: {
+    title: 'Mission simulation',
+    text: 'Runs battery charge and onboard storage through every real eclipse and ground pass of the analysis window, so you see back-to-back passes and long gaps that per-orbit averages hide.',
+    tips: ['Use the what-if panel to miss passes, lose array output or sit in safe mode.', 'Results can be checked in requirements, e.g. sim.min_soc >= 75 %.'],
+  },
+  payload: {
+    title: 'Imaging payload',
+    text: 'Size an optical imager: ground sample distance, swath, diffraction, line rate, smear and data rate at your orbit altitude, plus the figures NOAA asks US applicants for, with their workings.',
+    tips: ['Use payload.gsd or payload.swath in requirements and formulas.', 'The data rate only reaches the data budget when you press the button.'],
+  },
+  constellation: {
+    title: 'Constellation',
+    text: 'Flies several copies of the satellite on this orbit and measures how often each imaging target or latitude is covered, then finds the smallest number that meets a revisit need.',
+    tips: ['Planes matter for cost: each one usually needs its own launch.', 'Switch to “Satellite is above the horizon” for communications coverage.', 'With daylight required, long winter nights set a limit no number of satellites can beat.'],
+  },
   thermal: {
     title: 'Thermal',
     text: 'A single-node hot/cold-case thermal balance with uncertainty, compared against every component’s allowable temperature range. Shows the heater power you need.',
@@ -43,6 +58,16 @@ export const PAGE_HELP: Record<PageId, { title: string; text: string; tips: stri
     title: 'Propulsion & lifetime',
     text: 'Δv budget per manoeuvre with margins, propellant required versus loaded, and orbital decay with a check against the FCC 5-year disposal rule.',
     tips: ['Lifetime uses the spacecraft mass and drag area; change the altitude on the Orbit page to see it move.'],
+  },
+  licensing: {
+    title: 'Licensing & debris',
+    text: 'The technical numbers behind radio and debris paperwork: power flux density against ITU and FCC limits, disposal time, re-entry casualty risk, FCC checklists and which filings probably apply. Not legal advice.',
+    tips: ['A missing answer shows as "Needs your input" and never counts as a pass.', 'Download the annex to hand a pre-filled data sheet to your licensing consultant or regulator.', 'Use link.<name>.pfd_margin and orbit.disposal_time in requirement checks.'],
+  },
+  massprops: {
+    title: 'Mass properties & pointing',
+    text: 'Place each part to get the centre of gravity and inertia, check them against your deployer, then size reaction wheels and magnetorquers and add up the pointing error.',
+    tips: ['Copy rows from a spreadsheet (name, X, Y, Z, sizes) and paste them into the layout table.', 'Use the results anywhere, e.g. cg.offset_x, inertia.max or adcs.wheel_momentum_margin.'],
   },
   requirements: {
     title: 'Requirements',
@@ -78,6 +103,11 @@ export const PAGE_HELP: Record<PageId, { title: string; text: string; tips: stri
     title: 'Import from Excel / CSV',
     text: 'Bring an existing mass/power spreadsheet in. Satsheet detects the columns, lets you fix the mapping, previews the tree and imports it.',
     tips: ['Download the template to see the expected columns.'],
+  },
+  launch: {
+    title: 'Launch compliance',
+    text: 'Compare the design with the CubeSat Design Specification, the SpaceX rideshare guide and the Exolaunch deployer manual. Every row names the clause it comes from.',
+    tips: ['Unchecked means a number is missing or someone has to confirm it. It never counts as met.', 'Download the table to send to your launch provider or attach to a review.'],
   },
   export: {
     title: 'Export',

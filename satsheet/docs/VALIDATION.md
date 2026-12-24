@@ -4,14 +4,16 @@
 
 ## Summary
 
-**158 / 158 golden cases pass.**
-Test suite: **660 / 661 tests pass** in 142 suites (0 failed, 1 skipped).
+**198 / 198 golden cases pass.**
+Test suite: **1123 / 1126 tests pass** in 246 suites (2 failed, 1 skipped).
 
 | Area | Cases | Pass | Fail | Notes |
 |---|---|---|---|---|
 | Real missions (published small-satellite numbers) | 15 | 15 | 0 |  |
 | Orbit (analytic formulas, Python/Skyfield cross-check, Δv, lifetime, imaging targets) | 101 | 101 | 0 |  |
 | Link budget | 28 | 28 | 0 |  |
+| Imaging payload (GSD, swath, optics, line rate, off-nadir geometry) | 20 | 20 | 0 |  |
+| Mass properties and pointing | 20 | 20 | 0 |  |
 | Engine (units, mass roll-ups, power, thermal) | 14 | 14 | 0 |  |
 
 ## Methodology
@@ -250,6 +252,56 @@ Rules:
 | Polarization loss, two linear antennas (30 dB AR) at 45 deg | Polarization loss | 2.99 | 2.993 | ±0.01 | dB | ✅ | AMSAT/IARU Link Model v2.5.5, 'Polarization Loss' worksheet, example calculations: 2.99 dB |
 | Polarization loss, circular Tx vs linear Rx (30 dB AR) | Polarization loss | 2.74 | 2.74422 | ±0.01 | dB | ✅ | AMSAT/IARU Link Model v2.5.5, 'Polarization Loss' worksheet, example calculations: 2.74 dB |
 
+## Imaging payload (GSD, swath, optics, line rate, off-nadir geometry)
+
+| Case | Quantity | Expected | Actual | Tolerance | Unit | Pass | Source |
+|---|---|---|---|---|---|---|---|
+| MultiScape100, 500 km | Nadir GSD | 4.75 | 4.74138 | ±0.01 | m | ✅ | Simera Sense, MultiScape100 CIS datasheet, doc. 036665 rev. 5 (2020-11-19), §1.1, p. 8 |
+| MultiScape100, 300 km | Nadir GSD | 2.84 | 2.84483 | ±0.006 | m | ✅ | Simera Sense, MultiScape100 CIS datasheet, doc. 036665 rev. 5 (2020-11-19), Figure 3-1, p. 14 |
+| MultiScape100, 700 km | Nadir GSD | 6.64 | 6.63793 | ±0.006 | m | ✅ | Simera Sense, MultiScape100 CIS datasheet, doc. 036665 rev. 5 (2020-11-19), Figure 3-1, p. 14 |
+| MultiScape100, 500 km | Swath | 19.4 | 19.421 | ±0.05 | km | ✅ | Simera Sense, MultiScape100 CIS datasheet, doc. 036665 rev. 5 (2020-11-19), §1.1, p. 8 |
+| MultiScape100 | Field of view across track | 2.22 | 2.22517 | ±0.01 | deg | ✅ | Simera Sense, MultiScape100 CIS datasheet, doc. 036665 rev. 5 (2020-11-19), Table 1-1, p. 9 |
+| MultiScape100 | F-number | 6.1 | 6.10526 | ±0.05 |  | ✅ | Simera Sense, MultiScape100 CIS datasheet, doc. 036665 rev. 5 (2020-11-19), Table 3-1, p. 12 |
+| MultiScape100, 300 km | Line rate | 2595 | 2593.72 | ±20 | Hz | ✅ | Simera Sense, MultiScape100 CIS datasheet, doc. 036665 rev. 5 (2020-11-19), Figure 3-1, p. 14 |
+| MultiScape100, 500 km | Line rate | 1490 | 1488.85 | ±20 | Hz | ✅ | Simera Sense, MultiScape100 CIS datasheet, doc. 036665 rev. 5 (2020-11-19), Figure 3-1, p. 14 |
+| MultiScape100, 700 km | Line rate | 1020 | 1018.71 | ±20 | Hz | ✅ | Simera Sense, MultiScape100 CIS datasheet, doc. 036665 rev. 5 (2020-11-19), Figure 3-1, p. 14 |
+| IMX477 with 16 mm f/1.4 lens, 500 km | Nadir GSD | 48.4 | 48.4375 | ±0.05 | m | ✅ | buildacubesat/bac-utils (MIT), commit bd57bb4, notebooks/bac-optical-payload/tests/test_optical_payload.py, test_primary_imager_geometry |
+| IMX477 with 16 mm f/1.4 lens, 500 km | Frame width (GSD × pixels) | 196.5 | 196.463 | ±0.05 | km | ✅ | buildacubesat/bac-utils (MIT), commit bd57bb4, notebooks/bac-optical-payload/tests/test_optical_payload.py, test_primary_imager_geometry |
+| IMX477 with 16 mm f/1.4 lens, 500 km | Frame height (GSD × pixels) | 147.25 | 147.25 | ±0.05 | km | ✅ | buildacubesat/bac-utils (MIT), commit bd57bb4, notebooks/bac-optical-payload/tests/test_optical_payload.py, test_primary_imager_geometry |
+| IMX477 with 16 mm f/1.4 lens | Field of view across track | 22.23 | 22.2298 | ±0.01 | deg | ✅ | buildacubesat/bac-utils (MIT), commit bd57bb4, notebooks/bac-optical-payload/tests/test_optical_payload.py, test_primary_imager_geometry |
+| IMX477 with 16 mm f/1.4 lens, 500 km, 550 nm | Diffraction limit on the ground | 29.4 | 29.3563 | ±0.05 | m | ✅ | buildacubesat/bac-utils (MIT), commit bd57bb4, notebooks/bac-optical-payload/tests/test_optical_payload.py, test_primary_imager_geometry |
+| IMX477 with 16 mm f/1.4 lens, 550 nm | Optical Q | 0.5 | 0.496774 | ±0.005 |  | ✅ | buildacubesat/bac-utils (MIT), commit bd57bb4, notebooks/bac-optical-payload/tests/test_optical_payload.py, test_primary_imager_geometry |
+| IMX477 with 16 mm f/1.4 lens, 500 km, 0.5 ms | Smear | 0.07 | 0.0728693 | ±0.005 | px | ✅ | buildacubesat/bac-utils (MIT), commit bd57bb4, notebooks/bac-optical-payload/tests/test_optical_payload.py, test_primary_imager_geometry |
+| Line of sight 60° off-nadir, 500 km | Ground offset | 1008 | 1008.08 | ±1 | km | ✅ | buildacubesat/bac-utils (MIT), commit bd57bb4, notebooks/bac-optical-payload/tests/test_optical_payload.py, test_ground_offset_uses_the_sph… |
+| WorldView-3 panchromatic, 20° off-nadir | Off-nadir GSD (geometric mean) | 0.34 | 0.344867 | ±0.01 | m | ✅ | DigitalGlobe, WorldView-3 datasheet DG_WorldView3_DS_2014 (617 km; off-nadir GSD is the geometric mean), p. 2 |
+| WorldView-3 multispectral, 20° off-nadir | Off-nadir GSD (geometric mean) | 1.38 | 1.37947 | ±0.01 | m | ✅ | DigitalGlobe, WorldView-3 datasheet DG_WorldView3_DS_2014 (617 km; off-nadir GSD is the geometric mean), p. 2 |
+| WorldView-3 SWIR, 20° off-nadir | Off-nadir GSD (geometric mean) | 4.1 | 4.11615 | ±0.03 | m | ✅ | DigitalGlobe, WorldView-3 datasheet DG_WorldView3_DS_2014 (617 km; off-nadir GSD is the geometric mean), p. 2 |
+
+## Mass properties and pointing
+
+| Case | Quantity | Expected | Actual | Tolerance | Unit | Pass | Source |
+|---|---|---|---|---|---|---|---|
+| 3U CubeSat CG range along Z | CG limit from the geometric centre | 70 | 70 | ±1.000e-9 | mm | ✅ | CubeSat Design Specification Rev. 14.1 (CP-CDS-R14.1, Feb 2022), §2.2.11, Table 2: 3U Z axis +7 cm / -7 cm. |
+| 6U CubeSat CG range along X | CG limit from the geometric centre | 45 | 45 | ±1.000e-9 | mm | ✅ | CubeSat Design Specification Rev. 14.1 (CP-CDS-R14.1, Feb 2022), §2.2.11, Table 2: 6U X axis +4.5 cm / -4.5 cm. |
+| Two 1 kg points 200 mm apart plus a 1 kg point off axis | Iyy about the CG | 0.08 | 0.08 | ±1.000e-12 | kg*m^2 | ✅ | Hand calculation, parallel-axis theorem: CG at z = 0.1 m; Iyy = 2·(0.1² + 0.1²) + 0.2² = 0.08 kg·m². |
+| Two 1 kg cubes (100 mm) stacked along Z | Ixx about the CG | 0.00833333 | 0.00833333 | ±1.000e-11 | kg*m^2 | ✅ | Hand calculation: must equal one 2 kg box 0.1 × 0.1 × 0.2 m, m(b² + c²)/12 = 2·(0.01 + 0.04)/12 kg·m². |
+| FireSat II solar-pressure torque | Torque | 9.600e-7 | 9.624e-7 | ±5.000e-9 | N*m | ✅ | Starin & Eterno, Attitude Determination and Control Systems, §19.1 of Space Mission Engineering: The New SMAD (2011), NASA NTRS 20110007876… |
+| SCS satellite solar-pressure torque | Torque | 6.600e-6 | 6.562e-6 | ±5.000e-8 | N*m | ✅ | Starin & Eterno, New SMAD §19.1 (NASA NTRS 20110007876), table 19-4, SCS column. |
+| FireSat II aerodynamic torque, 700 km | Torque | 3.700e-7 | 3.660e-7 | ±5.000e-9 | N*m | ✅ | Starin & Eterno, New SMAD §19.1 (NASA NTRS 20110007876), table 19-4, FireSat II column. |
+| FireSat II gravity-gradient torque, 1° off vertical | Torque | 1.500e-6 | 1.471e-6 | ±5.000e-8 | N*m | ✅ | Starin & Eterno, New SMAD §19.1 (NASA NTRS 20110007876), table 19-4, FireSat II normal mode. |
+| FireSat II gravity-gradient torque, 30° off vertical | Torque | 3.700e-5 | 3.651e-5 | ±5.000e-7 | N*m | ✅ | Starin & Eterno, New SMAD §19.1 (NASA NTRS 20110007876), table 19-4, FireSat II target of opportunity. |
+| SCS gravity-gradient torque, 10° off vertical | Torque | 3.000e-7 | 2.989e-7 | ±5.000e-9 | N*m | ✅ | Starin & Eterno, New SMAD §19.1 (NASA NTRS 20110007876), table 19-4, SCS column. |
+| Dipole field at 700 km with the book's latitude factor | Magnetic field | 4.200e-5 | 4.179e-5 | ±5.000e-7 | T | ✅ | Starin & Eterno, New SMAD §19.1 (NASA NTRS 20110007876), table 19-4: B = 7.8e15 × 1.9 / R³ = 4.2e-5 T. |
+| Largest latitude factor for a 55° orbit | λ | 1.9 | 1.87696 | ±0.05 |  | ✅ | Starin & Eterno, New SMAD §19.1 (NASA NTRS 20110007876), table 19-4: λ = 1.9 for 55 deg. |
+| Residual-dipole torque of Delfi-PQ, 350 km near-polar | Torque | 5.030e-9 | 5.122e-9 | ±1.500e-10 | N*m | ✅ | Fonod & Gill, Magnetic Detumbling of Fast-tumbling Picosatellites, IAC-18-C1.3.11 (2018), table 4 (IGRF-12 field). |
+| FireSat II 30° slew in 10 minutes | Slew torque | 2.900e-4 | 2.909e-4 | ±5.000e-6 | N*m | ✅ | Starin & Eterno, New SMAD §19.1 (NASA NTRS 20110007876), table 19-11. |
+| FireSat II slew momentum | Wheel momentum change | 0.087 | 0.0872665 | ±5.000e-4 | N*m*s | ✅ | Starin & Eterno, New SMAD §19.1 (NASA NTRS 20110007876), table 19-11. |
+| FireSat II momentum storage over a quarter orbit | Wheel momentum | 0.039 | 0.0387546 | ±5.000e-4 | N*m*s | ✅ | Starin & Eterno, New SMAD §19.1 (NASA NTRS 20110007876), table 19-11: h = T·P·0.707/4. |
+| FireSat II magnetorquer dipole | Dipole | 0.5 | 0.5 | ±1.000e-6 | A*m^2 | ✅ | Starin & Eterno, New SMAD §19.1 (NASA NTRS 20110007876), table 19-11: D = T/B. |
+| Delfi-PQ B-dot gain | Gain | 1.207e-6 | 1.204e-6 | ±6.000e-9 | N*m*s | ✅ | Fonod & Gill, IAC-18-C1.3.11 (2018), eq. (11) and table 3, after Avanzini & Giulietti, JGCD 35(4), 2012. |
+| Two biases, noise at 3σ and an orbital harmonic | Pointing error at 3σ | 0.045 | 0.045 | ±1.000e-10 | rad | ✅ | Hand calculation with the rule of ECSS-E-HB-60-10A §5.5.4 and annex C.7.2.4: μ = 0.03, σ = √(0.003² + 0.004²) = 0.005, μ + 3σ = 0.045. |
+| Ground error of 0.1° at nadir from 500 km | Distance on the ground | 872.67 | 872.666 | ±0.05 | m | ✅ | Hand calculation: h·tan(0.1°) = 500 km × 0.00174533 = 872.67 m; Earth curvature changes it by less than 0.01 m. |
+
 ## Engine (units, mass roll-ups, power, thermal)
 
 | Case | Quantity | Expected | Actual | Tolerance | Unit | Pass | Source |
@@ -283,8 +335,11 @@ Rules:
   - Free-space path loss plus user-supplied losses. Atmospheric loss uses a simple elevation model.
   - No ITU-R rain or scintillation models.
   - Antenna patterns enter as single gain numbers.
+- **Imaging payload:**
+  - NOAA's NET and NESR are implemented as printed in its form. No published worked example was found, so they are not independently validated.
+  - Spherical, non-rotating Earth; one detector; shot and read noise only for SNR.
 - **Real-mission comparisons:**
   - These are limited by what papers publish, such as rounded values and unstated assumptions (β angle, mask, mean vs worst case).
   - Tolerances reflect that, and each case explains its choice.
 
-*Golden collection: missions 160 ms, orbit 297 ms, link 0 ms, engine 5 ms.*
+*Golden collection: missions 313 ms, orbit 478 ms, link 1 ms, payload 0 ms, adcs 1 ms, engine 11 ms.*

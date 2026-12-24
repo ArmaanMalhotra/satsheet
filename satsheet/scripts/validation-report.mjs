@@ -61,8 +61,10 @@ const AREA_TITLES = {
   orbit: 'Orbit (analytic formulas, Python/Skyfield cross-check, Δv, lifetime, imaging targets)',
   engine: 'Engine (units, mass roll-ups, power, thermal)',
   link: 'Link budget',
+  payload: 'Imaging payload (GSD, swath, optics, line rate, off-nadir geometry)',
+  adcs: 'Mass properties and pointing',
 };
-const order = ['missions', 'orbit', 'link', 'engine'];
+const order = ['missions', 'orbit', 'link', 'payload', 'adcs', 'engine'];
 let total = 0;
 let passed = 0;
 const summaryRows = [];
@@ -153,6 +155,9 @@ lines.push('- **Link:**');
 lines.push('  - Free-space path loss plus user-supplied losses. Atmospheric loss uses a simple elevation model.');
 lines.push('  - No ITU-R rain or scintillation models.');
 lines.push('  - Antenna patterns enter as single gain numbers.');
+lines.push('- **Imaging payload:**');
+lines.push('  - NOAA\'s NET and NESR are implemented as printed in its form. No published worked example was found, so they are not independently validated.');
+lines.push('  - Spherical, non-rotating Earth; one detector; shot and read noise only for SNR.');
 lines.push('- **Real-mission comparisons:**');
 lines.push('  - These are limited by what papers publish, such as rounded values and unstated assumptions (β angle, mask, mean vs worst case).');
 lines.push('  - Tolerances reflect that, and each case explains its choice.');

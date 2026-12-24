@@ -7,6 +7,7 @@ import type { Evaluation, ExternalInputs, GroundStation, ImagingTarget, LinkResu
 import { evaluateProject } from '../../engine';
 import { computeOrbit, summarizeOrbit } from '../../orbit';
 import { computeLink } from '../../link';
+import { buildTimeline } from '../../sim';
 import { useProjectStore } from './store';
 
 export type OrbitStatus = 'idle' | 'computing' | 'ok' | 'error';
@@ -126,15 +127,16 @@ export function DerivedProvider({ children }: { children: ReactNode }) {
     const errs: Record<string, string> = {};
     for (const l of project.links) {
       try {
-        out.push(computeLink(l, { altitudeKm }));
+        out.push(computeLink(l, { altitudeKm, eccentricity: orbitSummary?.eccentricity }));
       } catch (e) {
         errs[l.id] = e instanceof Error ? e.message : String(e);
       }
     }
     return { links: out, linkErrors: errs };
-  }, [project.links, altitudeKm]);
+  }, [project.links, altitudeKm, orbitSummary?.eccentricity]);
 
-  const ext = useMemo<ExternalInputs>(() => ({ orbit: orbitSummary, links }), [orbitSummary, links]);
+  const timeline = useMemo(() => buildTimeline(orbitState.result), [orbitState.result]);
+  const ext = useMemo<ExternalInputs>(() => ({ orbit: orbitSummary, links, timeline }), [orbitSummary, links, timeline]);
 
   const { evaluation, evalError } = useMemo(() => {
     try {

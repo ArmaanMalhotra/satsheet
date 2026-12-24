@@ -4,6 +4,8 @@
  *
  * - Enter / blur commits (onCommit), Escape reverts.
  * - Typing an identifier opens a dropdown of matching references; ↑/↓ to move, Tab/Enter to accept.
+ *   If the text is already a valid formula ("9600 bit/s", "battery.mass") nothing is preselected, so
+ *   Enter/Tab keep exactly what was typed instead of swapping in a suggestion.
  */
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -65,7 +67,7 @@ export function FormulaInput({
   ariaLabel,
   hideErrorText,
 }: Props) {
-  const { evaluation } = useDerived();
+  const { evaluation, project, ext } = useDerived();
   const [draft, setDraft] = useState(initialDraft ?? value);
   const [focused, setFocused] = useState(false);
   const [ac, setAc] = useState<{ token: string; start: number; items: RefInfo[]; index: number } | null>(null);
@@ -107,6 +109,14 @@ export function FormulaInput({
     setMenuPos({ left: r.left, top: below ? r.bottom + 4 : r.top - 4 - Math.min(260, ac.items.length * 27 + 10), width: Math.max(r.width, 300) });
   }, [ac]);
 
+  function isValidExpr(text: string): boolean {
+    try {
+      return !('error' in evaluateExpression(text, project, ext));
+    } catch {
+      return false;
+    }
+  }
+
   function updateAc(text: string, caret: number) {
     const before = text.slice(0, caret);
     const m = before.match(IDENT_RE);
@@ -123,7 +133,7 @@ export function FormulaInput({
       else if (lower.length >= 2 && (rl.includes(lower) || r.label.toLowerCase().includes(lower))) contains.push(r);
     }
     const items = [...starts.sort((a, b) => a.ref.length - b.ref.length), ...contains].slice(0, 40);
-    setAc(items.length ? { token, start: caret - token.length, items, index: 0 } : null);
+    setAc(items.length ? { token, start: caret - token.length, items, index: isValidExpr(text) ? -1 : 0 } : null);
   }
 
   function accept(item: RefInfo) {
@@ -180,9 +190,9 @@ export function FormulaInput({
               }
               if (e.key === 'ArrowUp') {
                 e.preventDefault();
-                return setAc({ ...ac, index: (ac.index - 1 + ac.items.length) % ac.items.length });
+                return setAc({ ...ac, index: ac.index <= 0 ? ac.items.length - 1 : ac.index - 1 });
               }
-              if (e.key === 'Enter' || e.key === 'Tab') {
+              if ((e.key === 'Enter' || e.key === 'Tab') && ac.index >= 0) {
                 e.preventDefault();
                 return accept(ac.items[ac.index]);
               }

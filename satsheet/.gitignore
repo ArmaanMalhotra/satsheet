@@ -7,3 +7,5 @@ playwright-report
 *.log
 validation/.cache
 __pycache__
+.vitest
+*.tsbuildinfo

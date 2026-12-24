@@ -7,17 +7,19 @@ import type { GoldenResult } from '../../model/types';
 import type { GoldenArea, GoldenRun } from '../workers/goldenRunners';
 import { runAllGolden } from '../workers/goldenRunners';
 import { fmtNum } from '../lib/format';
-import { ShieldCheck, RefreshCw, Loader2, CircleCheck, CircleX, Calculator, Orbit, Radio, BookOpen, AlertTriangle, Check, X } from '../components/icons';
+import { ShieldCheck, RefreshCw, Loader2, CircleCheck, CircleX, Calculator, Camera, Crosshair, Orbit, Radio, BookOpen, AlertTriangle, Check, X } from '../components/icons';
 import './Validation.css';
 
 const AREA_META: Record<GoldenArea, { label: string; icon: typeof Calculator; blurb: string }> = {
   engine: { label: 'Engine & power', icon: Calculator, blurb: 'Units, mass roll-ups with maturity margins, SMAD power sizing' },
   orbit: { label: 'Orbit', icon: Orbit, blurb: 'Eclipse, beta angle, period, passes vs closed form and Python/Skyfield' },
   link: { label: 'Link budget', icon: Radio, blurb: 'Published CubeSat link budget, slant range, free-space loss' },
+  payload: { label: 'Imaging payload', icon: Camera, blurb: 'Published imager datasheets and an open-source payload tool: GSD, swath, line rate, off-nadir' },
   missions: { label: 'Real missions', icon: BookOpen, blurb: 'Published eclipse, contact and decay numbers from flown small satellites' },
+  adcs: { label: 'Mass & pointing', icon: Crosshair, blurb: 'Inertia, disturbance torques, wheel sizing and pointing budget vs New SMAD, ECSS and a published detumble study' },
 };
 
-const AREA_LABEL: Record<GoldenResult['area'], string> = { engine: 'Engine', power: 'Power', orbit: 'Orbit', link: 'Link' };
+const AREA_LABEL: Record<GoldenResult['area'], string> = { engine: 'Engine', power: 'Power', orbit: 'Orbit', link: 'Link', payload: 'Payload', adcs: 'Pointing' };
 
 function fmtTol(t: number): string {
   if (!Number.isFinite(t)) return '—';

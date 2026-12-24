@@ -52,6 +52,7 @@ function sameDims(a: Quantity, b: Quantity, what: string, pos: number) {
 }
 
 export function approxEqual(a: number, b: number, rel = EQ_REL_TOL): boolean {
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return a === b;
   return Math.abs(a - b) <= rel * Math.max(Math.abs(a), Math.abs(b), 1e-300);
 }
 

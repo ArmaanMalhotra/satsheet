@@ -3,6 +3,7 @@
  * ReportModel (sections → tables → cells, numbers already in display units).
  * Both the XLSX and the PDF renderer consume the same model, so the two exports always agree.
  */
+import { closeOut, CLOSEOUT_LABEL, CLOSEOUT_STATUS, lineState, type CloseOut } from '../compliance/verification';
 import type {
   CheckStatus,
   LinkBudgetInput,
@@ -12,6 +13,8 @@ import type {
   RequirementEval,
 } from '../model/types';
 import { fileSlug, fmtDate, fmtDateTime, fmtDisplay, fmtNumber, toDisplay, STATUS_LABEL } from './format';
+import { budgetProblem } from '../model/incomplete';
+import { adcsIssues, adcsKpis, buildMassProperties, buildPointing } from './adcs';
 import { buildChanges } from './comparison';
 import {
   buildDeltaV,
@@ -26,6 +29,8 @@ import {
   powerProfileChart,
   socChart,
 } from './phase2';
+import { buildPayload } from './payload';
+import { buildLaunch, buildSimulation } from './operations';
 
 import {
   GENERATOR,
@@ -74,53 +79,74 @@ function linkName(project: Project, res: LinkResult): string {
   return project.links.find((l) => l.id === res.linkId)?.name ?? res.slug;
 }
 
+/** Gbit once either daily volume reaches 10 Gbit, else Mbit. */
+function dailyVolumeUnit(d: { generatedBitsPerDay: number; downlinkCapacityBitsPerDay: number }): { unit: string; bits: number } {
+  return Math.max(d.generatedBitsPerDay, d.downlinkCapacityBitsPerDay) >= 1e10 ? { unit: 'Gbit', bits: 1e9 } : { unit: 'Mbit', bits: 1e6 };
+}
+
+/** Detail text of a key figure whose inputs did not all evaluate (the reason is in the open issues). */
+const NO_LOAD = 'No power loads entered';
+/** "no mass entered for A, B", or null when every part has one. */
+const blankMass = (ctx: ReportContext): string | null => {
+  const m = ctx.evaluation.mass?.missing;
+  return m?.length ? `no mass entered for ${m.slice(0, 6).join(', ')}${m.length > 6 ? ` and ${m.length - 6} more` : ''}` : null;
+};
+const INCOMPLETE = 'Incomplete: a value could not be read; see open issues';
+
 export function buildKpis(ctx: ReportContext): Kpi[] {
   const { evaluation: ev, project } = ctx;
   const kpis: Kpi[] = [];
   const mass = ev.mass;
+  const massProblem = budgetProblem(ev, 'mass');
+  const blank = blankMass(ctx);
+  const powerProblem = budgetProblem(ev, 'power');
+  const dataProblem = budgetProblem(ev, 'data');
   kpis.push({
     id: 'mass_total',
     label: 'Total mass (with system margin)',
     value: mass?.totalWithSystemMargin ?? null,
     unit: 'kg',
     decimals: 3,
-    detail: mass ? `CBE ${fmtNumber(mass.totalCbe, 3)} kg · MEV ${fmtNumber(mass.totalMev, 3)} kg · +${fmtNumber(mass.systemMarginPct, 0)} % system` : undefined,
+    ...(massProblem ? { status: 'error' as const } : blank ? { status: 'unchecked' as const } : {}),
+    detail: massProblem ? INCOMPLETE : blank ? `Not final: ${blank}` : mass ? `CBE ${fmtNumber(mass.totalCbe, 3)} kg · MEV ${fmtNumber(mass.totalMev, 3)} kg · +${fmtNumber(mass.systemMarginPct, 0)} % system` : undefined,
   });
   const sc = ev.power?.scenario;
+  const noLoad = !powerProblem && sc?.energyConsumedWh === 0;
   if (sc) {
     kpis.push({
       id: 'power_margin',
       label: 'Power margin (orbit scenario)',
-      value: sc.marginPct,
+      value: noLoad ? null : sc.marginPct,
       unit: '%',
       decimals: 1,
-      status: sc.positive && sc.energyBalanceWh >= 0 ? 'pass' : 'fail',
-      detail: `Energy balance ${fmtNumber(sc.energyBalanceWh, 2)} Wh/orbit`,
+      status: powerProblem ? 'error' : noLoad ? 'unchecked' : sc.positive && sc.energyBalanceWh >= 0 ? 'pass' : 'fail',
+      detail: powerProblem ? INCOMPLETE : noLoad ? NO_LOAD : `Energy balance ${fmtNumber(sc.energyBalanceWh, 2)} Wh/orbit`,
     });
     const maxDod = ev.power.battery?.maxDodPct;
     kpis.push({
       id: 'dod',
       label: 'Battery depth of discharge',
-      value: sc.dodPct,
+      value: noLoad || !Number.isFinite(sc.dodPct) ? null : sc.dodPct,
       unit: '%',
       decimals: 1,
-      status: Number.isFinite(maxDod) ? (sc.dodPct <= maxDod ? 'pass' : 'fail') : undefined,
-      detail: Number.isFinite(maxDod) ? `limit ${fmtNumber(maxDod, 0)} %` : undefined,
+      status: powerProblem ? 'error' : noLoad ? 'unchecked' : Number.isFinite(maxDod) ? (sc.dodPct <= maxDod ? 'pass' : 'fail') : undefined,
+      detail: powerProblem ? INCOMPLETE : noLoad ? NO_LOAD : Number.isFinite(maxDod) ? `limit ${fmtNumber(maxDod, 0)} %` : undefined,
     });
   }
   const data = ev.data;
   if (data) {
+    const vol = dailyVolumeUnit(data);
     kpis.push({
       id: 'data_margin',
       label: 'Data margin (per day)',
-      value: data.marginPct,
+      value: data.generatedBitsPerDay === 0 ? null : data.marginPct,
       unit: '%',
       decimals: 1,
-      status: !Number.isFinite(data.marginPct) ? 'error' : data.marginPct >= 0 ? 'pass' : 'fail',
-      detail: `${fmtNumber(data.generatedBitsPerDay / 1e6, 1)} Mbit generated / ${fmtNumber(
-        data.downlinkCapacityBitsPerDay / 1e6,
+      status: dataProblem ? 'error' : data.generatedBitsPerDay === 0 ? 'unchecked' : !Number.isFinite(data.marginPct) ? 'error' : data.marginPct >= 0 ? 'pass' : 'fail',
+      detail: dataProblem ? INCOMPLETE : data.generatedBitsPerDay === 0 ? 'No data generation entered' : `${fmtNumber(data.generatedBitsPerDay / vol.bits, 1)} ${vol.unit} generated / ${fmtNumber(
+        data.downlinkCapacityBitsPerDay / vol.bits,
         1,
-      )} Mbit capacity`,
+      )} ${vol.unit} capacity`,
     });
   }
   for (const l of ctx.links) {
@@ -152,7 +178,7 @@ export function buildKpis(ctx: ReportContext): Kpi[] {
       detail: `${fmtNumber(ctx.orbit.passesPerDay, 1)} passes/day · max gap ${fmtNumber(ctx.orbit.maxGapHours, 1)} h`,
     });
   }
-  kpis.push(...phase2Kpis(ctx));
+  kpis.push(...phase2Kpis(ctx), ...adcsKpis(ctx));
   const counts = requirementCounts(ctx);
   const total = project.requirements.length;
   kpis.push({
@@ -252,11 +278,13 @@ export function buildOpenIssues(ctx: ReportContext): Table {
     const name = linkName(ctx.project, l);
     for (const w of l.warnings) add('Link', name, linkStatus(l.marginDb) === 'fail' ? 'fail' : 'warn', w);
   }
+  const blank = blankMass(ctx);
+  if (blank) add('Mass', 'Mass budget', 'unchecked', `${blank}. The totals are too low`);
   for (const w of ctx.evaluation.power?.warnings ?? []) add('Power', 'Power budget', 'warn', w);
   for (const w of ctx.evaluation.data?.warnings ?? []) add('Data', 'Data budget', 'warn', w);
   for (const w of ctx.orbit?.warnings ?? []) add('Orbit', 'Orbit analysis', 'warn', w);
   if (!ctx.orbit) add('Orbit', 'Orbit analysis', 'unchecked', 'Orbit not computed for this report; budgets use entered values.');
-  for (const [area, item, st, detail] of phase2Issues(ctx)) add(area, item, st, detail);
+  for (const [area, item, st, detail] of [...phase2Issues(ctx), ...adcsIssues(ctx)]) add(area, item, st, detail);
   for (const e of ctx.evaluation.errors ?? []) add('Model', e.where, 'error', e.message);
   return {
     id: 'open_issues',
@@ -325,6 +353,7 @@ function modeName(project: Project, id: string, fallback?: string): string {
 export function buildPowerByMode(ctx: ReportContext): Section {
   const pw = ctx.evaluation.power;
   const maxDod = pw?.battery?.maxDodPct;
+  const problem = budgetProblem(ctx.evaluation, 'power');
   const rows: Cell[][] = (pw?.perMode ?? []).map((m) => {
     const ok = m.continuous.positive && (!Number.isFinite(maxDod) || m.continuous.dodPct <= maxDod);
     return [
@@ -339,7 +368,7 @@ export function buildPowerByMode(ctx: ReportContext): Section {
       n(m.continuous.marginPct, 1),
       n(m.continuous.eclipseEnergyWh, 2),
       n(m.continuous.dodPct, 1),
-      statusCell(ok ? 'pass' : 'fail'),
+      statusCell(problem ? 'error' : ok ? 'pass' : 'fail'),
     ];
   });
   return {
@@ -377,7 +406,7 @@ export function buildPowerBalance(ctx: ReportContext): Section {
   if (!pw) return { id: 'power_balance', sheetName: 'Power balance', title: 'Power balance', tables: [], paragraphs: ['No power budget.'] };
   const sc = pw.scenario;
   const okDod = !Number.isFinite(pw.battery?.maxDodPct) || sc.dodPct <= pw.battery.maxDodPct;
-  const status: CheckStatus = sc.positive && okDod ? 'pass' : 'fail';
+  const status: CheckStatus = budgetProblem(ctx.evaluation, 'power') ? 'error' : sc.energyConsumedWh === 0 ? 'unchecked' : sc.positive && okDod ? 'pass' : 'fail';
   const kv = kvTable('power_scenario', 'Orbit scenario (nominal mode mix)', [
     ['Orbit period', n(pw.periodMin, 2), 'min'],
     ['Eclipse fraction used for sizing', n(pct(pw.eclipseFractionUsed), 2), '%'],
@@ -427,13 +456,15 @@ export function buildPowerBalance(ctx: ReportContext): Section {
 export function buildDataBudget(ctx: ReportContext): Section {
   const d = ctx.evaluation.data;
   if (!d) return { id: 'data', sheetName: 'Data budget', title: 'Data budget', tables: [], paragraphs: ['No data budget.'] };
-  const status: CheckStatus = !Number.isFinite(d.marginPct) ? 'error' : d.marginPct >= 0 ? 'pass' : 'fail';
+  const status: CheckStatus = budgetProblem(ctx.evaluation, 'data') ? 'error' : d.generatedBitsPerDay === 0 ? 'unchecked' : !Number.isFinite(d.marginPct) ? 'error' : d.marginPct >= 0 ? 'pass' : 'fail';
+  // One unit for both volumes: an imaging mission generates hundreds of thousands of Mbit a day.
+  const vol = dailyVolumeUnit(d);
   const kv = kvTable('data_kv', 'Daily data budget', [
-    ['Data generated per day', n(d.generatedBitsPerDay / 1e6, 2), 'Mbit'],
+    ['Data generated per day', n(d.generatedBitsPerDay / vol.bits, 2), vol.unit],
     ['Downlink data rate', n(d.downlinkRateBps / 1e3, 2), 'kbit/s'],
     ['Ground contact per day', n(d.contactMinPerDay, 1), 'min'],
     ['Usable fraction of contact', n(pct(d.usableContactFraction), 1), '%'],
-    ['Downlink capacity per day', n(d.downlinkCapacityBitsPerDay / 1e6, 2), 'Mbit'],
+    ['Downlink capacity per day', n(d.downlinkCapacityBitsPerDay / vol.bits, 2), vol.unit],
     ['Data margin', n(d.marginPct, 1, { bold: true }), '%'],
     ['Onboard storage', n(d.storageBits !== undefined ? d.storageBits / 8e6 : null, 1), 'MB'],
     ['Days of storage at generation rate', n(d.daysOfStorage ?? null, 1), 'days'],
@@ -446,13 +477,13 @@ export function buildDataBudget(ctx: ReportContext): Section {
       { header: 'Mode', width: 22 },
       { header: 'Data rate (kbit/s)', align: 'right', decimals: 3, width: 14 },
       { header: 'Orbit fraction (%)', align: 'right', decimals: 1, width: 14 },
-      { header: 'Data per day (Mbit)', align: 'right', decimals: 2, width: 15 },
+      { header: `Data per day (${vol.unit})`, align: 'right', decimals: 2, width: 15 },
     ],
     rows: d.perMode.map((m) => [
       t(modeName(ctx.project, m.modeId)),
       n(m.rateBps / 1e3, 3),
       n(pct(m.orbitFraction), 1),
-      n(m.bitsPerDay / 1e6, 2),
+      n(m.bitsPerDay / vol.bits, 2),
     ]),
   };
   return {
@@ -682,6 +713,9 @@ export function buildLinks(ctx: ReportContext): Section {
   };
 }
 
+/** Angles are dimensionless (radians) inside the engine: units per radian. */
+const ANGLE: Record<string, number> = { deg: 180 / Math.PI, arcmin: (180 / Math.PI) * 60, arcsec: (180 / Math.PI) * 3600, mrad: 1000 };
+
 /** Put both sides of a requirement in the same display unit (chosen from the limit). */
 export function requirementSides(ev: RequirementEval | undefined): { left: number | null; right: number | null; unit: string; decimals: number } {
   if (!ev || (ev.left === undefined && ev.right === undefined)) return { left: null, right: null, unit: '', decimals: 2 };
@@ -689,6 +723,11 @@ export function requirementSides(ev: RequirementEval | undefined): { left: numbe
   const d = toDisplay(ref, ev.unit);
   const factor = ref !== 0 ? d.value / ref : toDisplay(1, ev.unit).value;
   const conv = (x: number | undefined) => (x === undefined || !Number.isFinite(x) ? null : x * factor);
+  // A bare ratio is unreadable in a compliance matrix: print it in the unit the check is written in.
+  if (d.unit === '' && ev.displayUnit === '%') return { left: conv(ev.left && ev.left * 100), right: conv(ev.right && ev.right * 100), unit: '%', decimals: 1 };
+  if (d.unit === '' && ev.displayUnit?.startsWith('dB')) return { left: conv(ev.left), right: conv(ev.right), unit: ev.displayUnit, decimals: 2 };
+  const angle = d.unit === '' && ev.displayUnit ? ANGLE[ev.displayUnit] : undefined;
+  if (angle) return { left: conv(ev.left && ev.left * angle), right: conv(ev.right && ev.right * angle), unit: ev.displayUnit!, decimals: 3 };
   return { left: conv(ev.left), right: conv(ev.right), unit: d.unit, decimals: d.decimals };
 }
 
@@ -732,6 +771,52 @@ export function buildRequirements(ctx: ReportContext): Section {
         ],
         rows,
         note: 'Margin is the headroom to the limit as a percentage of the limit (positive = compliant). WARN = passing but within the warning band.',
+      },
+    ],
+  };
+}
+
+/** Close-out per requirement and method. Only when the project tracks verification (a result, source or waiver exists). */
+export function buildCloseout(ctx: ReportContext): Section | null {
+  if (!ctx.project.requirements.some((r) => r.records?.length || r.source || r.waiver)) return null;
+  const rows = closeOut(ctx.project, ctx.evaluation, ctx.ext ?? { links: ctx.links });
+  const count = (s: CloseOut) => rows.filter((r) => r.state === s).length;
+  const cells: Cell[][] = rows.flatMap((r) =>
+    (r.methods.length && r.state !== 'waived' ? r.methods : [null]).map((m) => {
+      const { state, detail } = lineState(r, m);
+      return [
+        t(r.requirement.identifier, { bold: true }),
+        t(r.requirement.title),
+        t([r.requirement.source?.document, r.requirement.source?.clause].filter(Boolean).join(', ')),
+        t(m?.method ?? r.requirement.verification.join(', ')),
+        statusCell(CLOSEOUT_STATUS[state], CLOSEOUT_LABEL[state].toUpperCase()),
+        t(detail),
+        t(m?.record?.date ?? ''),
+        t(m?.record?.by ?? ''),
+      ];
+    }),
+  );
+  return {
+    id: 'closeout',
+    sheetName: 'Close-out',
+    title: 'Verification close-out',
+    tables: [
+      {
+        id: 'closeout_table',
+        columns: [
+          { header: 'ID', width: 10 },
+          { header: 'Title', width: 26 },
+          { header: 'Source', width: 24 },
+          { header: 'Method', width: 11 },
+          { header: 'Close-out', align: 'center', width: 11 },
+          { header: 'Proof or open point', width: 52 },
+          { header: 'Date', width: 11 },
+          { header: 'By', width: 14 },
+        ],
+        rows: cells,
+        note:
+          `${(['verified', 'waived', 'open', 'recheck', 'failed'] as const).map((s) => `${count(s)} ${CLOSEOUT_LABEL[s].toLowerCase()}`).join(', ')}. ` +
+          'A live check counts as analysis. RECHECK = a passed result that no longer matches the current limit or design.',
       },
     ],
   };
@@ -804,6 +889,7 @@ export function buildProvenance(ctx: ReportContext): Section {
       ['Power', 'Per-orbit energy balance over the mode scenario; array sizing per SMAD: P_sa = (Pe·Te/Xe + Pd·Td/Xd)/Td with path efficiencies Xe, Xd. DoD = eclipse energy / battery capacity.'],
       ['Data', 'Generated = sum over modes of rate x orbit fraction x 86400 s. Capacity = downlink rate x contact time per day x usable fraction.'],
       ['Orbit', ctx.orbit?.model ?? 'Orbit not computed for this report.'],
+      ...(ctx.evaluation.massProperties ? [['Mass properties', 'CG and inertia by the parallel-axis theorem from component positions and uniform solids. Pointing: New SMAD section 19.1 torques and sizing; ECSS-E-HB-60-10A error combination.']] : []),
       ['Link', 'Eb/N0 method in AMSAT/IARU Link Model order: EIRP - pointing - polarization - FSPL - atmospheric - ionospheric - rain = isotropic level; C/N0 = level - Rx pointing + G/T + 228.6; margin = Eb/N0 - required - implementation loss. FSPL = 20 log10(4 pi d / lambda); slant range on a spherical Earth (R = 6378.137 km).'],
       ['Atmosphere', 'When not entered, atmospheric loss is an approximate elevation table (Ippolito via AMSAT/IARU), roughly scaled above 2 GHz; not ITU-R P.676/P.618.'],
       ['Link margin', `Guideline >= ${LINK_MARGIN_GUIDELINE_DB} dB (GSFC-STD-1000 Rev I).`],
@@ -859,19 +945,25 @@ export function buildReportModel(ctx: ReportContext): ReportModel {
   const sections = [
     buildSummary(ctx, kpis),
     buildMassBudget(ctx),
+    buildMassProperties(ctx),
     buildPowerByMode(ctx),
     buildPowerBalance(ctx),
     buildDataBudget(ctx),
+    buildSimulation(ctx),
+    buildPayload(ctx),
     buildThermal(ctx),
     buildOrbit(ctx),
     buildPasses(ctx),
     buildTargets(ctx),
     buildLifetime(ctx),
     buildDeltaV(ctx),
+    buildPointing(ctx),
     buildLinks(ctx),
     buildTradeStudies(ctx),
     buildChanges(ctx),
     buildRequirements(ctx),
+    buildCloseout(ctx),
+    buildLaunch(ctx),
     buildParameters(ctx),
     buildProvenance(ctx),
     buildVerification(ctx),

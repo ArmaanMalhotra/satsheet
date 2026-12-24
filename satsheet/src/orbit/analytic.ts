@@ -37,6 +37,45 @@ export function eclipseFractionAnalytic(altKm: number, betaDeg: number): number 
   return Math.acos(x) / Math.PI;
 }
 
+/**
+ * Eclipse fraction (share of the PERIOD, i.e. of mean anomaly) of an eccentric Keplerian orbit, cylindrical
+ * shadow, spherical Earth. No closed form exists, so the shadow condition (r·ŝ < 0 and distance from the
+ * Sun–Earth axis < R, see shadow.ts) is walked around the ellipse in eccentric anomaly E and each in-shadow
+ * arc is converted to time with Kepler's equation M = E − e·sin E. Reduces to eclipseFractionAnalytic for e = 0.
+ */
+export function eclipseFractionEccentric(aKm: number, ecc: number, incRad: number, raanRad: number, argpRad: number, sun: Vec3, steps = 720): number {
+  const sn = Math.sqrt(sun.x * sun.x + sun.y * sun.y + sun.z * sun.z);
+  const cO = Math.cos(raanRad), sO = Math.sin(raanRad), ci = Math.cos(incRad), si = Math.sin(incRad), cw = Math.cos(argpRad), sw = Math.sin(argpRad);
+  // Sun direction along the perifocal axes P (to perigee) and Q.
+  const sp = ((cO * cw - sO * sw * ci) * sun.x + (sO * cw + cO * sw * ci) * sun.y + sw * si * sun.z) / sn;
+  const sq = ((-cO * sw - sO * cw * ci) * sun.x + (-sO * sw + cO * cw * ci) * sun.y + cw * si * sun.z) / sn;
+  const b = aKm * Math.sqrt(1 - ecc * ecc);
+  /** > 0 inside the shadow cylinder. */
+  const g = (E: number): number => {
+    const x = aKm * (Math.cos(E) - ecc);
+    const y = b * Math.sin(E);
+    const p = x * sp + y * sq;
+    const perp = Math.sqrt(Math.max(0, x * x + y * y - p * p));
+    return p < 0 ? R_EARTH_KM - perp : R_EARTH_KM - perp - p;
+  };
+  const M = (E: number) => E - ecc * Math.sin(E);
+  let dark = 0;
+  let E0 = 0;
+  let g0 = g(0);
+  for (let k = 1; k <= steps; k++) {
+    const E1 = (2 * Math.PI * k) / steps;
+    const g1 = g(E1);
+    if (g0 > 0 && g1 > 0) dark += M(E1) - M(E0);
+    else if (g0 > 0 !== g1 > 0) {
+      const Ec = E0 + ((E1 - E0) * g0) / (g0 - g1);
+      dark += g0 > 0 ? M(Ec) - M(E0) : M(E1) - M(Ec);
+    }
+    E0 = E1;
+    g0 = g1;
+  }
+  return dark / (2 * Math.PI);
+}
+
 /** J2 secular RAAN rate, rad/s: dΩ/dt = −(3/2) n J2 (R/p)² cos i, p = a(1−e²) [R][V eq. 9-41]. */
 export function raanRateRadPerSec(aKm: number, ecc: number, incRad: number): number {
   const n = meanMotionRadPerSec(aKm);

@@ -118,7 +118,7 @@ describe('dependencies & impact', () => {
     const back = dependenciesOf(p, 'gsd').map((d) => d.ref);
     expect(back).toEqual(expect.arrayContaining(['pixel_pitch', 'focal_length', 'orbit.*']));
     expect(dependentsOf(p, 'orbit.altitude').map((d) => d.ref)).toEqual(expect.arrayContaining(['gsd', 'power.*', 'link.xband_downlink.*', 'OPS-001']));
-    expect(dependentsOf(p, 'focal_length', { direct: true }).map((d) => d.ref)).toEqual(['gsd']);
+    expect(dependentsOf(p, 'focal_length', { direct: true }).map((d) => d.ref)).toEqual(['gsd', 'payload.*']);
   });
   test('dependencies of a requirement', () => {
     const p = demo3u();

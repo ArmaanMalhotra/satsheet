@@ -29,6 +29,7 @@ import { AlertTriangle, ChevronDown, ChevronRight, CloudDownload, Loader2, MapPi
 import { BetaEclipseChart } from '../charts/BetaEclipseChart';
 import { GroundTrackMap } from '../charts/GroundTrackMap';
 import { AltitudeTradePanel } from '../charts/AltitudeTradeChart';
+import { StationFinder } from './StationFinder';
 import './OrbitPage.css';
 
 const PRESETS: { name: string; latDeg: number; lonDeg: number; altM: number }[] = [
@@ -489,7 +490,7 @@ function SummaryCards({ r }: { r: OrbitResults }) {
         </div>
         <div className="orb-kpi-rows">
           <Stat k="Mean altitude" v={`${fmtFixed(r.meanAltitudeKm, 1)} km`} />
-          <Stat k="Perigee / apogee" v={`${fmtFixed(r.perigeeAltitudeKm, 0)} / ${fmtFixed(r.apogeeAltitudeKm, 0)} km`} />
+          <Stat k="Perigee / apogee" v={`${fmtFixed(r.perigeeAltitudeKm, 0)} / ${fmtFixed(r.apogeeAltitudeKm, 0)} km`} hint="From the averaged elements SGP4 works with. The Earth's bulge moves the real altitude a few km around them, so the mean altitude of a circular orbit can lie slightly outside this range." />
           <Stat k="Inclination" v={`${fmtFixed(r.inclinationDeg, 2)}°`} />
           <Stat k="RAAN drift" v={`${fmtFixed(r.raanRateDegPerDay, 3)} °/day`} hint="Nodal precession due to J2. ≈ +0.9856 °/day for a sun-synchronous orbit." />
         </div>
@@ -531,6 +532,18 @@ function SummaryCards({ r }: { r: OrbitResults }) {
   );
 }
 
+type Coordinate = 'latDeg' | 'lonDeg';
+/** A station added by hand counts once both coordinates are entered. 0° is a place too, so this is remembered, not guessed. */
+const place = (s: GroundStation, k: Coordinate, v: number) => {
+  s[k] = v;
+  if (!s.toPlace) return;
+  s.toPlace = s.toPlace.filter((x) => x !== k);
+  if (s.toPlace.length) return;
+  delete s.toPlace;
+  s.useForData = true;
+};
+const coordinate = (s: GroundStation, k: Coordinate) => (s.toPlace?.includes(k) ? undefined : s[k]);
+
 function StationsCard({ stations, r }: { stations: GroundStation[]; r: OrbitResults | null }) {
   const byId = new Map((r?.stations ?? []).map((s) => [s.stationId, s]));
   const setSt = (id: string, fn: (s: GroundStation) => void) =>
@@ -547,7 +560,8 @@ function StationsCard({ stations, r }: { stations: GroundStation[]; r: OrbitResu
         lonDeg: p?.lonDeg ?? 0,
         altM: p?.altM ?? 0,
         minElevationDeg: 10,
-        useForData: true,
+        useForData: !!p,
+        ...(p ? {} : { toPlace: ['latDeg', 'lonDeg'] as Coordinate[] }),
       });
     });
   const existing = new Set(stations.map((s) => s.name));
@@ -616,12 +630,13 @@ function StationsCard({ stations, r }: { stations: GroundStation[]; r: OrbitResu
                   <tr key={s.id}>
                     <td>
                       <TextInput value={s.name} onCommit={(v) => setSt(s.id, (x) => void (x.name = v))} ariaLabel="Station name" />
+                      {s.toPlace && <div className="small txt-warn">Enter its position to count it</div>}
                     </td>
                     <td className="r">
-                      <NumInput value={s.latDeg} onCommit={(v) => setSt(s.id, (x) => void (x.latDeg = v))} min={-90} max={90} width={76} ariaLabel="Latitude" />
+                      <NumInput value={coordinate(s, 'latDeg')} onCommit={(v) => setSt(s.id, (x) => place(x, 'latDeg', v))} min={-90} max={90} width={76} ariaLabel="Latitude" />
                     </td>
                     <td className="r">
-                      <NumInput value={s.lonDeg} onCommit={(v) => setSt(s.id, (x) => void (x.lonDeg = v))} min={-180} max={180} width={80} ariaLabel="Longitude" />
+                      <NumInput value={coordinate(s, 'lonDeg')} onCommit={(v) => setSt(s.id, (x) => place(x, 'lonDeg', v))} min={-180} max={180} width={80} ariaLabel="Longitude" />
                     </td>
                     <td className="r">
                       <NumInput value={s.altM} onCommit={(v) => setSt(s.id, (x) => void (x.altM = v))} width={66} ariaLabel="Altitude (m)" />
@@ -630,7 +645,10 @@ function StationsCard({ stations, r }: { stations: GroundStation[]; r: OrbitResu
                       <NumInput value={s.minElevationDeg} onCommit={(v) => setSt(s.id, (x) => void (x.minElevationDeg = v))} min={0} max={90} width={56} ariaLabel="Minimum elevation" />
                     </td>
                     <td className="c">
-                      <input type="checkbox" className="orb-check" checked={s.useForData !== false} onChange={(e) => setSt(s.id, (x) => void (x.useForData = e.target.checked))} aria-label="Use for data budget" />
+                      <input type="checkbox" className="orb-check" checked={s.useForData !== false} onChange={(e) => setSt(s.id, (x) => {
+                        x.useForData = e.target.checked;
+                        if (e.target.checked) delete x.toPlace;
+                      })} aria-label="Use for data budget" />
                     </td>
                     <td className="r num">{res ? fmtFixed(res.passesPerDay, 1) : '—'}</td>
                     <td className="r num">{res ? `${fmtFixed(res.meanPassMin, 1)} min` : '—'}</td>
@@ -1149,6 +1167,10 @@ export function OrbitPage() {
 
       <div className="section">
         <StationsCard stations={project.groundStations} r={r} />
+      </div>
+
+      <div className="section">
+        <StationFinder />
       </div>
 
       <div className="section">

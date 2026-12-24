@@ -274,7 +274,7 @@ export function ProductTreePage() {
         </div>
         {mass && (
           <div className="tree-kpi" data-testid="tree-total">
-            <div className="kpi-label">Dry mass incl. margins</div>
+            <div className="kpi-label">Total mass incl. margins</div>
             <div className="tree-kpi-val num" data-testid="tree-total-mass">
               {fmtQ(mass.totalWithSystemMargin, 'kg', 'kg', 4)}
             </div>

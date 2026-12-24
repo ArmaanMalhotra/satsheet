@@ -3,8 +3,11 @@ import type { GoldenResult } from '../../model/types';
 import { runEngineGoldenCases } from '../../engine';
 import { runOrbitGoldenCases, runMissionGoldenCases } from '../../orbit';
 import { runLinkGoldenCases } from '../../link';
+import { runPayloadGoldenCases } from '../../payload';
 
-export type GoldenArea = 'engine' | 'orbit' | 'link' | 'missions';
+import { runAdcsGoldenCases } from '../../adcs/golden';
+
+export type GoldenArea = 'engine' | 'orbit' | 'link' | 'payload' | 'missions' | 'adcs';
 
 export interface GoldenRun {
   area: GoldenArea;
@@ -18,7 +21,9 @@ const RUNNERS: Record<GoldenArea, () => GoldenResult[]> = {
   engine: runEngineGoldenCases,
   orbit: runOrbitGoldenCases,
   link: runLinkGoldenCases,
+  payload: runPayloadGoldenCases,
   missions: runMissionGoldenCases,
+  adcs: runAdcsGoldenCases,
 };
 
 export function runAllGolden(): GoldenRun[] {

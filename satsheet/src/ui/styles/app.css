@@ -237,12 +237,12 @@ table.tbl { border-collapse: separate; border-spacing: 0; width: 100%; font-size
 
 /* ---------- Menus / popovers / dialogs ---------- */
 .menu { position: absolute; z-index: 900; background: var(--bg-elev); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow-lg); padding: 4px; min-width: 220px; }
-.menu-item { display: flex; align-items: center; gap: 9px; width: 100%; padding: 0 8px; height: 30px; border: 0; background: transparent; border-radius: var(--radius-sm); cursor: pointer; font-size: 12.5px; text-align: left; color: var(--text); }
+.menu-item { display: flex; align-items: center; gap: 9px; width: 100%; padding: 0 8px; height: 30px; border: 0; background: transparent; border-radius: var(--radius-sm); cursor: pointer; font-size: 12.5px; text-align: left; white-space: nowrap; color: var(--text); }
 .menu-item:hover { background: var(--bg-hover); }
 .menu-item svg { color: var(--text-3); flex: none; }
 .menu-item .kbd { margin-left: auto; }
 .menu-sep { height: 1px; background: var(--border); margin: 4px 0; }
-.menu-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-3); padding: 6px 8px 2px; font-weight: 600; }
+.menu-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-3); padding: 6px 8px 2px; font-weight: 600; white-space: nowrap; }
 .kbd { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-3); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; background: var(--bg-sunken); }
 
 .overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.32); z-index: 950; display: grid; place-items: center; animation: fadein 0.12s; }

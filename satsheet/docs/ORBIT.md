@@ -28,11 +28,11 @@ safe in a Web Worker. Public API: `src/orbit/index.ts`.
 | Sun | USNO "approximate solar coordinates" (Astronomical Almanac), about 0.01°, in the **mean equator/equinox of date**, used as TEME | The of-date frame differs from TEME only by nutation in obliquity (≲10″). A J2000/GCRS Sun would add about 0.36° of precession, which shifts eclipse entry by 5–7 s. TT = UTC + 69.184 s. |
 | Shadow | Spherical Earth R = 6378.137 km, R☉ = 695 700 km. Three models: cylindrical; conical umbra (c < b − a); conical penumbra, where any part of the Sun hidden counts as eclipse (c < a + b). Event `kind` is 'shadow', 'umbra' or 'penumbra' to match the model | Oblateness is ignored. An ellipsoidal Earth shortens eclipses by up to about 12 s in near-polar orbits. Atmospheric refraction is ignored. |
 | Eclipse events | 30 s scan of a continuous shadow function, then bisection to 1 ms, plus golden-section refinement of local maxima so that grazing eclipses shorter than the step are not missed | Events cut by the window edges are kept with their partial duration, and a warning is added. |
-| Envelope | One sample per day over `missionDays`. RAAN uses J2 secular drift from the epoch. β = asin(ĥ·ŝ) with the analytic Sun. f_e is the closed-form cylindrical formula at the time-averaged altitude (mean of \|r\| − R over the first orbit). `eclipseMin = f_e · periodMin` | Drag decay over the mission is not modelled. For eccentric orbits (e > 0.01) the tool warns that the envelope uses the mean altitude. |
-| `periodMin` | Keplerian period at the time-averaged radius | With this period, the closed-form f_e·T matches numerical eclipses to ≤0.4 s in the research cases. It is within 0.1% of the SGP4 nodal period. |
+| Envelope | One sample per day over `missionDays`. RAAN uses J2 secular drift from the epoch. β = asin(ĥ·ŝ) with the analytic Sun. f_e is the closed-form cylindrical formula at the time-averaged altitude (mean of \|r\| − R over the first orbit). `eclipseMin = f_e · periodMin` | Drag decay over the mission is not modelled. For eccentric orbits (e > 0.01) the closed form is replaced by integrating the cylindrical shadow around the J2-drifting ellipse (`eclipseFractionEccentric`), because the circular formula is up to 23 % short at e = 0.25 and gives 42 min instead of up to 135 min for a GTO. |
+| `periodMin` | Keplerian period of the semi-major axis implied by the time-averaged radius, a = ⟨r⟩/(1 + e²/2) | With this period, the closed-form f_e·T matches numerical eclipses to ≤0.4 s in the research cases. It is within 0.1% of the SGP4 nodal period. |
 | `raanRateDegPerDay` | J2 secular rate −(3/2) n J2 (R/p)² cos i, using the SGP4 Brouwer mean a and e | Within 1% of SGP4's own `nodedot` (tested). |
 | Passes | TEME → ECF by GMST (IAU-82, `gstime`, UT1 = UTC), WGS-84 geodetic station, **geometric** elevation (no refraction). 30 s scan, bisection of AOS/LOS to 1 ms, golden-section search for TCA/max elevation | `sunlitFraction` is the overlap with the eclipse windows of the selected model. `stationDark` means the Sun is below −12° at the station at TCA. |
-| Statistics | passes/day = count/durationDays. Contact = total pass time per day. Max gap = longest LOS→AOS gap between passes; with fewer than 2 passes it is the longest uncovered part of the window. Aggregate values use the **union** of passes over stations with `useForData !== false`, so overlapping passes count once | |
+| Statistics | passes/day = count/durationDays. Contact = total pass time per day. Max gap = longest stretch of the window with no pass, including before the first and after the last pass (the true gap is at least that long). Aggregate values use the **union** of passes over stations with `useForData !== false`, so overlapping passes count once | |
 
 ## Validation and measured agreement
 
@@ -90,7 +90,7 @@ DE421 (17 MB) is cached in `validation/.cache/`, which is git-ignored by its own
 - Spherical Earth and no atmosphere. Expect 5–15 s differences from STK when STK uses an ellipsoid or penumbra settings. Always compare with matched models.
 - No refraction in elevation. A 0° mask therefore gives AOS a few seconds later than tools that apply refraction. With a mask of 5° or more the effect is small.
 - No drag for design elements. TLE/OMM drag comes from B* as usual in SGP4.
-- The envelope is a circular-orbit closed form at a constant mean altitude. For eccentric orbits use the numerical events.
+- The envelope keeps the orbit size constant (no decay). For e ≤ 0.01 it is the circular closed form at the mean altitude.
 - Not modelled: UT1−UTC (about 0.1 s), polar motion and Earth-orientation data.
 - The CelesTrak fetch depends on CelesTrak sending `Access-Control-Allow-Origin: *`, which their policy does not promise. Users can always paste a TLE or OMM.
 
@@ -172,7 +172,7 @@ returns a `LifetimeResult`. `lifetimeRange(...)` returns `{ low, moderate, high 
 
 **Search.** The window finder used for passes runs on min(maxOff − η, elevation, sunElevation − minSun), refined to 1 ms.
 
-**Revisit** is the gap from the end of one access to the start of the next. With fewer than 2 accesses it is the longest uncovered part of the window.
+**Revisit** is the gap from the end of one access to the start of the next. The maximum also counts the time before the first and after the last access in the window. With fewer than 2 accesses the mean is the longest uncovered part of the window.
 
 **Validation** (`validation/reference_python/generate_target_fixtures.py`, using Skyfield GCRS geometry and the DE421 Sun):
 - 4 targets on 2 orbits over 14 days: daylight-constrained, unconstrained and SSO.
@@ -197,6 +197,24 @@ returns a `LifetimeResult`. `lifetimeRange(...)` returns `{ low, moderate, high 
 - TLE/OMM specs are converted to their SGP4 mean elements
 
 **Speed:** 20 altitudes with one station and lifetimes take about 120 ms in Node. The test limit is 1 s.
+
+### Constellations (`src/constellation`)
+
+Walker patterns i: T/P/F (J. G. Walker, "Satellite constellations", JBIS 37, 559, 1984). Every satellite is the project orbit shifted in node and mean anomaly, flown with SGP4 in 30 s steps, and its access windows come from the same finder as single-satellite targets (edges to 0.5 s). Windows of all satellites are merged per ground point.
+
+| Check | Result |
+|---|---|
+| One satellite against `computeTargetAccess` | same accesses and gaps |
+| Globalstar 48/8/1, 1414 km, 52°, 10° elevation (published: coverage between 70° N and S) | at least one satellite in view all the time up to 60° latitude (rows are 15° apart) |
+| Long-run coverage by latitude against the closed-form integral over the orbit | within 5 % |
+| 6/3/1 against a separate circular-orbit propagator (J2 node drift, 10 s steps) | coverage within 3 %, longest gap within 0.05 h |
+| Skipping samples far from the point | identical windows for 60 random orbits and points |
+
+Limits: the longest gap is the longest **in the window**, so a longer window can only raise it. Sizing tries evenly spaced patterns on the project's altitude and inclination with phasing 1 only. With daylight required, the longest night is the shortest gap any number of satellites can reach, and the app says so. Satellites are assumed to hold their places in the pattern.
+
+### Ground-station finder (`src/network`)
+
+Contact of the project orbit with 96 commercial sites (brahe library, MIT; positions to about 0.01 to 0.1°), over the same analysis window as the orbit results. Contact per site agrees with the orbit analysis to within 0.05 min/day, and overlapping passes count once, as in the data budget. Sets of one and two sites are searched completely; larger sets grow from the best pair, so a smaller set can exist. Prices, availability, horizon masks and frequency licences at a site are not modelled.
 
 ## Phase 3: real-mission validation
 

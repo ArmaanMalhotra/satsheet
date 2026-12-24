@@ -73,7 +73,7 @@ export const fixtureProject: Project = {
     { id: 'm_dl', slug: 'downlink', name: 'Downlink', duty: { kind: 'contact' } },
   ],
   parameters: [
-    { id: 'p_maxm', slug: 'max_mass', name: 'Maximum launch mass (CDS 3U)', expr: '4 kg', notes: 'CubeSat Design Specification rev. 14' },
+    { id: 'p_maxm', slug: 'max_mass', name: 'Maximum launch mass (launch agreement)', expr: '4 kg', notes: 'Example value' },
     { id: 'p_maxdod', slug: 'max_dod', name: 'Maximum depth of discharge', expr: '30 %' },
     { id: 'p_img', slug: 'image_size', name: 'Image size', expr: '24 Mbit' },
     { id: 'p_bad', slug: 'broken', name: 'Broken parameter', expr: 'foo * 2' },
@@ -417,7 +417,7 @@ const fixtureDiff: ProjectDiff = {
       { id: 'c_pl', name: 'Multispectral Camera — prototype', changes: [{ path: 'values.power.byMode.m_pl', label: 'Power (Payload imaging)', before: '6.5 W', after: '7.8 W' }] },
     ],
   },
-  parameters: [{ path: 'max_mass', label: 'Maximum launch mass (CDS 3U)', before: '4 kg', after: '4 kg' }].slice(1),
+  parameters: [{ path: 'max_mass', label: 'Maximum launch mass (launch agreement)', before: '4 kg', after: '4 kg' }].slice(1),
   modes: [{ path: 'm_pl.duty', label: 'Payload imaging duty', before: '8 min/orbit', after: '10 min/orbit' }],
   orbit: [{ path: 'elements.altitudeKm', label: 'Altitude', before: '550 km', after: '500 km' }],
   links: [{ path: 'l_uhf.txPowerW', label: 'UHF downlink · Tx power', before: '0.5 W', after: '1 W' }],

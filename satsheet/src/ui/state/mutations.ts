@@ -3,7 +3,9 @@
  * All functions mutate the draft passed in (called inside store.update()).
  */
 import type { Component, Id, Project } from '../../model/types';
-import { slugify as engineSlugify, RESERVED_SLUGS } from '../../engine';
+import { isUnitAtom, parseExpression, refPositions, slugify as engineSlugify, RESERVED_SLUGS } from '../../engine';
+import { PAYLOAD_REFS } from '../../payload';
+import { isAdcsResultName } from '../../adcs/node';
 import { uid } from '../lib/ids';
 
 export const RESERVED: string[] = (() => {
@@ -36,10 +38,17 @@ function localSlugify(name: string, taken: Iterable<string>): string {
 }
 
 export function makeSlug(name: string, taken: Iterable<string>): string {
-  try {
-    return engineSlugify(name, taken);
-  } catch {
-    return localSlugify(name, taken);
+  // An identifier that is also a unit is ambiguous in "6 W/m", so it gets a number: "m_2".
+  const used = new Set(taken);
+  for (;;) {
+    let slug: string;
+    try {
+      slug = engineSlugify(name, used);
+    } catch {
+      slug = localSlugify(name, used);
+    }
+    if (!isUnitAtom(slug)) return slug;
+    used.add(slug);
   }
 }
 
@@ -111,8 +120,14 @@ export function duplicateComponent(p: Project, id: Id): Id | null {
   const copies: Component[] = toCopy.map((c) => {
     const slug = makeSlug(c.slug.replace(/_\d+$/, ''), taken);
     taken.add(slug);
+    const copy = structuredClone(c);
+    // A copy must be placed by hand: keeping the positions would stack it inside the original.
+    if (copy.layout) {
+      delete copy.layout.placements;
+      delete copy.layout.deployed?.placements;
+    }
     return {
-      ...structuredClone(c),
+      ...copy,
       id: map.get(c.id)!,
       parentId: c.id === src.id ? src.parentId : map.get(c.parentId!)!,
       name: c.id === src.id ? `${c.name} (copy)` : c.name,
@@ -184,61 +199,99 @@ export function reparentComponent(p: Project, id: Id, newParentId: Id, beforeId?
 
 /* ---------------- Reference renaming ---------------- */
 
-/** Replace whole-identifier occurrences of `from` (as a first path segment) with `to` in an expression. */
-export function renameInExpr(expr: string, from: string, to: string): string {
+/**
+ * Replace references to `from` (as a first path segment) with `to` in an expression. `keep` lists second segments left alone.
+ * Only what the parser reads as a reference changes: with a parameter called m, "3 W/m^2" and "min(m, 2)" keep their unit and
+ * function. An expression that cannot be read is searched as text, leaving anything directly after a number alone.
+ */
+export function renameInExpr(expr: string, from: string, to: string, keep: string[] = []): string {
   if (!expr) return expr;
-  const re = new RegExp(`(^|[^A-Za-z0-9_.])${from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_])`, 'g');
-  return expr.replace(re, (_m, pre) => `${pre}${to}`);
+  // "adcs.pointing_error" is a pointing result, not the component "adcs" (docs/SYNTAX.md).
+  const stays = (rest: string[]) => rest.length > 0 && (keep.includes(rest[0]) || (rest.length === 1 && isAdcsResultName(from, rest[0])));
+  let refs: { name: string; pos: number }[];
+  try {
+    refs = refPositions(parseExpression(expr));
+  } catch {
+    const re = new RegExp(`(^|[^A-Za-z0-9_.])(${from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})((?:\\.[A-Za-z0-9_]+)*)(?![A-Za-z0-9_(])`, 'g');
+    return expr.replace(re, (m, pre: string, _f, rest: string, at: number) => (/\d\s*$/.test(expr.slice(0, at) + pre) || stays(rest.split('.').slice(1)) ? m : `${pre}${to}${rest}`));
+  }
+  let out = expr;
+  for (const r of refs.sort((a, b) => b.pos - a.pos)) {
+    const [first, ...rest] = r.name.split('.');
+    if (first === from && !stays(rest)) out = out.slice(0, r.pos) + to + out.slice(r.pos + from.length);
+  }
+  return out;
 }
 
-function renameInText(text: string, from: string, to: string): string {
-  return text.replace(/\{\{([^}]*)\}\}/g, (_m, inner) => `{{${renameInExpr(inner, from, to)}}}`);
+/** Keys that hold names, choices or ids rather than expressions. */
+const NOT_EXPRESSIONS = /^(id|name|kind|group|source|layoutNote|solarActivity|attitude|formFactor|massBasis|from|shape|scope|arrangement|collection)$|Id$/;
+
+function mapDeep(o: unknown, fn: (e: string) => string) {
+  if (!o || typeof o !== 'object') return;
+  const r = o as Record<string, unknown>;
+  for (const [k, v] of Object.entries(r)) {
+    if (typeof v === 'object') mapDeep(v, fn);
+    else if (typeof v === 'string' && !NOT_EXPRESSIONS.test(k)) r[k] = fn(v);
+  }
+}
+
+/** Every formula in the project, passed through `fn`: components, layout, configurations, budgets, requirements, trade studies. */
+function mapExpressions(p: Project, fn: (e: string) => string) {
+  for (const c of p.components) {
+    for (const v of Object.values(c.values)) {
+      if (v.expr) v.expr = fn(v.expr);
+      if (v.byMode) for (const k of Object.keys(v.byMode)) v.byMode[k] = fn(v.byMode[k]);
+    }
+    mapDeep(c.layout, fn);
+  }
+  for (const cfg of [p.thermal, p.lifetime, p.propulsion, p.adcs, p.payload]) mapDeep(cfg, fn);
+  for (const x of p.parameters) x.expr = fn(x.expr);
+  const pw = p.power;
+  for (const k of ['sunlitGenerationW', 'batteryCapacityWh', 'batteryEfficiency', 'maxDodPct', 'eclipsePathEfficiency', 'daylightPathEfficiency'] as const) {
+    if (pw[k]) (pw as unknown as Record<string, string>)[k] = fn(pw[k] as string);
+  }
+  if (pw.panels) for (const k of Object.keys(pw.panels) as (keyof typeof pw.panels)[]) pw.panels[k] = fn(pw.panels[k]);
+  if (p.data.downlinkRateExpr) p.data.downlinkRateExpr = fn(p.data.downlinkRateExpr);
+  p.data.usableContactFraction = fn(p.data.usableContactFraction);
+  if (p.data.storageExpr) p.data.storageExpr = fn(p.data.storageExpr);
+  for (const r of p.requirements) {
+    r.text = r.text.replace(/\{\{([^}]*)\}\}/g, (_m, inner) => `{{${fn(inner)}}}`);
+    if (r.check) {
+      r.check.left = fn(r.check.left);
+      r.check.right = fn(r.check.right);
+    }
+  }
+  for (const t of p.tradeStudies ?? []) {
+    t.range.from = fn(t.range.from);
+    t.range.to = fn(t.range.to);
+    t.outputs = t.outputs.map(fn);
+  }
 }
 
 /** Rename a slug everywhere it is referenced (components, parameters, power/data config, requirements). */
 export function renameReferences(p: Project, from: string, to: string) {
   if (from === to) return;
-  for (const c of p.components) {
-    for (const v of Object.values(c.values)) {
-      if (v.expr) v.expr = renameInExpr(v.expr, from, to);
-      if (v.byMode) for (const k of Object.keys(v.byMode)) v.byMode[k] = renameInExpr(v.byMode[k], from, to);
-    }
-  }
-  for (const x of p.parameters) x.expr = renameInExpr(x.expr, from, to);
-  const pw = p.power;
-  for (const k of ['sunlitGenerationW', 'batteryCapacityWh', 'maxDodPct', 'eclipsePathEfficiency', 'daylightPathEfficiency'] as const) {
-    if (pw[k]) (pw as unknown as Record<string, string>)[k] = renameInExpr(pw[k] as string, from, to);
-  }
-  if (pw.panels) for (const k of Object.keys(pw.panels) as (keyof typeof pw.panels)[]) pw.panels[k] = renameInExpr(pw.panels[k], from, to);
-  if (p.data.downlinkRateExpr) p.data.downlinkRateExpr = renameInExpr(p.data.downlinkRateExpr, from, to);
-  p.data.usableContactFraction = renameInExpr(p.data.usableContactFraction, from, to);
-  if (p.data.storageExpr) p.data.storageExpr = renameInExpr(p.data.storageExpr, from, to);
-  for (const r of p.requirements) {
-    r.text = renameInText(r.text, from, to);
-    if (r.check) {
-      r.check.left = renameInExpr(r.check.left, from, to);
-      r.check.right = renameInExpr(r.check.right, from, to);
-    }
-  }
+  // payload.gsd and friends belong to the imaging payload, not to a component that happens to be called "payload".
+  const keep = from === 'payload' ? Object.keys(PAYLOAD_REFS).filter((k) => !p.properties.some((x) => x.key === k)) : [];
+  mapExpressions(p, (e) => renameInExpr(e, from, to, keep));
+  for (const t of p.tradeStudies ?? []) if (t.variable.kind === 'parameter' && t.variable.slug === from) t.variable.slug = to;
 }
 
-/** Rename a mode slug inside `x.power.<mode>` style references. */
+/** Rename a mode slug inside `x.power.<mode>` style references, for every property that has a value per mode. */
 export function renameModeReferences(p: Project, from: string, to: string) {
   if (from === to) return;
-  const re = new RegExp(`(\\.power\\.|\\.data_rate\\.|^power\\.|[^A-Za-z0-9_.]power\\.)${from}(?![A-Za-z0-9_])`, 'g');
-  const fix = (s: string) => s.replace(re, (_m, pre) => `${pre}${to}`);
-  for (const c of p.components) for (const v of Object.values(c.values)) {
-    if (v.expr) v.expr = fix(v.expr);
-    if (v.byMode) for (const k of Object.keys(v.byMode)) v.byMode[k] = fix(v.byMode[k]);
-  }
-  for (const x of p.parameters) x.expr = fix(x.expr);
-  for (const r of p.requirements) {
-    r.text = r.text.replace(/\{\{([^}]*)\}\}/g, (_m, inner) => `{{${fix(inner)}}}`);
-    if (r.check) {
-      r.check.left = fix(r.check.left);
-      r.check.right = fix(r.check.right);
-    }
-  }
+  const keys = [...new Set(['power', 'data_rate', ...p.properties.filter((x) => x.modeDependent).map((x) => x.key)])].join('|');
+  const re = new RegExp(`(\\.(?:${keys})\\.|(?:^|[^A-Za-z0-9_.])power\\.)${from}(?![A-Za-z0-9_])`, 'g');
+  mapExpressions(p, (e) => e.replace(re, (_m, pre) => `${pre}${to}`));
+}
+
+/** A new parameter gets its identifier from the first name it is given, so formulas read `max_mass`, not `new_parameter`. */
+export function nameParameter(p: Project, id: Id) {
+  const q = p.parameters.find((x) => x.id === id);
+  if (!q || !/^new_parameter(_\d+)?$/.test(q.slug) || !q.name.trim() || q.name.trim() === 'New parameter') return;
+  const next = makeSlug(q.name, takenSlugs(p, id));
+  renameReferences(p, q.slug, next);
+  q.slug = next;
 }
 
 /**

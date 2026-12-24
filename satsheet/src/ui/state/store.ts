@@ -7,8 +7,9 @@ import { create } from 'zustand';
 import type { Project } from '../../model/types';
 import { createBlankProject, listSamples } from '../lib/samples';
 import { shareStructure } from '../lib/share';
+import { keepRecent, onOtherTabSave, readStored, writeStored } from './persist';
+import { useUi } from './ui';
 
-const STORAGE_KEY = 'satsheet.project.v1';
 const MAX_HISTORY = 200;
 const COALESCE_MS = 1200;
 
@@ -21,33 +22,34 @@ export interface ProjectState {
   savedAt: number | null;
   /** true if there are changes since the last autosave */
   dirty: boolean;
+  /** why the last autosave failed (null = fine) */
+  saveError: string | null;
+  /** why the project saved in this browser could not be read at start-up (null = fine) */
+  unreadable: string | null;
   /** true if the project was restored from localStorage on boot */
   restored: boolean;
   update: (fn: (draft: Project) => void, opts?: { coalesce?: string }) => void;
   undo: () => void;
   redo: () => void;
-  load: (p: Project) => void;
+  /** Replace the project. False if the old one could not be kept under Recent projects (storage full). */
+  load: (p: Project) => boolean;
   markSaved: () => void;
 }
 
-function initialProject(): { project: Project; restored: boolean } {
-  try {
-    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null;
-    if (raw) {
-      const p = JSON.parse(raw) as Project;
-      if (p && p.schemaVersion === 1 && Array.isArray(p.components)) return { project: p, restored: true };
-    }
-  } catch {
-    /* corrupted storage: ignore */
+function initialProject(): { project: Project; restored: boolean; unreadable: string | null } {
+  const boot = readStored();
+  if (boot.project) {
+    if (boot.notes.length) useUi.getState().toast(`Project repaired: ${boot.notes.join('; ')}`, 'error');
+    return { project: boot.project, restored: true, unreadable: boot.unreadable };
   }
   const samples = listSamples();
   const demo = samples.find((s) => /3u/i.test(s.name) || /3u/i.test(s.id)) ?? samples[0];
   try {
-    if (demo) return { project: demo.create(), restored: false };
+    if (demo) return { project: demo.create(), restored: false, unreadable: boot.unreadable };
   } catch {
     /* fall through */
   }
-  return { project: createBlankProject('Demo spacecraft'), restored: false };
+  return { project: createBlankProject('Demo spacecraft'), restored: false, unreadable: boot.unreadable };
 }
 
 const init = initialProject();
@@ -60,6 +62,8 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   savedAt: init.restored ? Date.now() : null,
   dirty: false,
   restored: init.restored,
+  saveError: null,
+  unreadable: init.unreadable,
 
   update: (fn, opts) => {
     const { project, past, lastEdit } = get();
@@ -95,47 +99,53 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
 
   load: (p) => {
     const { project, past } = get();
+    const kept = project === p || keepRecent(project, project.id === p.id ? 'version' : 'replaced');
     set({ project: p, past: [...past, project].slice(-MAX_HISTORY), future: [], lastEdit: null, dirty: true });
+    return kept;
   },
 
-  markSaved: () => set({ savedAt: Date.now(), dirty: false }),
+  markSaved: () => set({ savedAt: Date.now(), dirty: false, saveError: null }),
 }));
 
 /* ---------------- Autosave (debounced) ---------------- */
 let timer: ReturnType<typeof setTimeout> | null = null;
-useProjectStore.subscribe((s, prev) => {
-  if (s.project === prev.project) return;
+
+/** Write pending changes to browser storage now. */
+export function flushAutosave() {
   if (timer) clearTimeout(timer);
-  timer = setTimeout(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(useProjectStore.getState().project));
-      useProjectStore.getState().markSaved();
-    } catch {
-      /* quota or private mode: keep dirty flag */
-    }
-  }, 500);
+  timer = null;
+  const { dirty, project, markSaved } = useProjectStore.getState();
+  if (!dirty) return;
+  const error = writeStored(project);
+  if (error) useProjectStore.setState({ saveError: error }); // stays dirty
+  else markSaved();
+}
+
+useProjectStore.subscribe((s, prev) => {
+  if (s.project === prev.project || !s.dirty) return;
+  if (timer) clearTimeout(timer);
+  timer = setTimeout(flushAutosave, 500);
 });
 
-export function clearAutosave() {
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    /* ignore */
-  }
+// Closing or reloading the tab: commit the field being typed in, then save without waiting.
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', (e) => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    flushAutosave();
+    if (useProjectStore.getState().dirty) e.preventDefault(); // could not be saved: ask before leaving
+  });
+  window.addEventListener('pagehide', flushAutosave);
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flushAutosave());
 }
 
-/** Basic structural validation of an opened file. Returns problems (empty = ok). */
-export function validateProjectFile(p: any): string[] {
-  const errs: string[] = [];
-  if (!p || typeof p !== 'object') return ['Not a JSON object'];
-  if (p.schemaVersion !== 1) errs.push(`Unsupported schemaVersion ${p.schemaVersion}`);
-  if (!Array.isArray(p.components)) errs.push('Missing components');
-  else if (p.components.filter((c: any) => c.parentId === null).length !== 1) errs.push('Project must have exactly one root component');
-  for (const k of ['properties', 'modes', 'parameters', 'groundStations', 'links', 'requirements']) {
-    if (!Array.isArray(p[k])) errs.push(`Missing ${k}`);
+// Same project open in two tabs: follow the other tab. Different project: keep ours (see persist.ts).
+onOtherTabSave((other) => {
+  const { project, past, dirty } = useProjectStore.getState();
+  if (other.id !== project.id || dirty) return false;
+  const next = shareStructure(project, other);
+  if (next !== project) {
+    useProjectStore.setState({ project: next, past: [...past, project].slice(-MAX_HISTORY), future: [], lastEdit: null, savedAt: Date.now() });
+    useUi.getState().toast('Updated with changes from another tab');
   }
-  if (!p.orbit) errs.push('Missing orbit');
-  if (!p.power) errs.push('Missing power');
-  if (!p.data) errs.push('Missing data');
-  return errs;
-}
+  return true;
+});

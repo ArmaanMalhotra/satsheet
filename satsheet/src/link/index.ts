@@ -13,7 +13,7 @@ import { computeLink as computeLinkImpl, defaultLink as defaultLinkImpl } from '
 import { runLinkGoldenCases as runGolden } from './golden';
 
 /** Compute a link budget. altitudeKm comes from the orbit unless overridden in the input. */
-export function computeLink(input: LinkBudgetInput, ctx: { altitudeKm?: number | null }): LinkResult {
+export function computeLink(input: LinkBudgetInput, ctx: { altitudeKm?: number | null; eccentricity?: number | null }): LinkResult {
   return computeLinkImpl(input, ctx);
 }
 

@@ -117,12 +117,13 @@ Method from SMAD (Wertz & Larson, 3rd ed., §11.4); see research 06 §A3.
 | Energy balance | available − required | `energyBalanceWh` (positive = power-positive) |
 | Margin | balance / required × 100 | `marginPct` |
 | Required sunlit array output (SMAD) | `(Ee/Xe + Es/Xd) / Ts` | `requiredSunlitGenerationW` |
-| Depth of discharge | `Ee / C_battery` | `dodPct` |
+| Depth of discharge | `Ee / (C_battery · n)`, n = `batteryEfficiency` (default 0.9) | `dodPct` |
 | Average load | `(Ee + Es) / T` | `avgLoadW` |
 | Average generation | `Psa · Ts / T` | `avgGenerationW` |
 
-- `dodPct` does not include the battery-to-load efficiency n.
-- To size a battery including n, use `requiredBatteryCapacityWh(Pe, Te, DoD, n, N) = Pe·Te / (DoD·N·n)`. This helper is exported.
+- `dodPct` counts eclipse energy only. If some mode draws more than the array delivers in sunlight, the battery goes deeper; a warning then gives the lowest point of the SOC profile.
+- Contact time is averaged over all orbits, so an orbit with a full pass in eclipse discharges more than `dodPct`. When the orbit has such a pass, a warning gives the DoD of that orbit.
+- To size a battery, use `requiredBatteryCapacityWh(Pe, Te, DoD, n, N) = Pe·Te / (DoD·N·n)`. This helper is exported.
 
 **Continuous analysis per mode:** the same formulas with 100 % of the orbit in that mode.
 `marginW = (available − required) / T`, i.e. the orbit-average surplus on the array side.
@@ -154,6 +155,7 @@ Method from SMAD (Wertz & Larson, 3rd ed., §11.4); see research 06 §A3.
 
 ## 8. Requirements
 - `left op right` are both evaluated. The two sides must have the same dimension. A bare `0` adopts the other side's dimension.
+- A value shown in % compared with a bare number above 1 (`power.dod <= 30`), or an angle with a bare number above π, is an **error** that asks for `30 %` or `30 deg`. Read literally, such a check would pass at any depth of discharge.
 - Pass/fail uses a relative tolerance of 1e-9.
 - `marginPct`:
   - for `<=` and `<`: (right − left) / |right| · 100
@@ -239,12 +241,12 @@ Tests run with `npx vitest run src/engine src/samples`. A performance test check
 
 ## 16. Trade studies and solver (`trade.ts`)
 - `runTradeStudy(project, ext, study)` sweeps 2–500 points over one variable. The variable can be a parameter, a component value (for one mode or all modes) or a config path. It reports metric values, the requirement status per point, feasible min/max and `warnings`. 25 points on the 6U sample run well under 300 ms.
-- `solveMinimum(..., range, constraint?, {direction})` uses bisection to find the smallest (or largest) value at which the chosen requirements (or all checked ones) pass. It assumes a single feasibility transition and checks both ends.
+- `solveMinimum(..., range, constraint?, {direction})` finds the smallest (or largest) value at which the chosen requirements (or all checked ones) pass. It checks 24 values across the range, then bisects at the edge of the first feasible stretch, so opposing requirements (DoD against mass) are handled. A feasible stretch narrower than 1/23 of the range can be missed.
 
 ## 17. Catalogue and import
 - `src/samples/catalog.ts` has 62 typical CubeSat parts: mass, per-state power, data rate, op ranges and source. `applyCatalogItem` maps the parts' off/standby/nominal/peak states onto the project's modes.
 - `import.ts`: `importComponentsFromRows(rows, project)` reads spreadsheet rows (from SheetJS) with fuzzy headers, units in headers or cells, a hierarchy from a Parent/Path column or indentation, and per-mode power columns. It reports row-level errors. `exportImportTemplateRows` produces the template.
-- **Known limitation:** "1,200" is read as 1200, so locales that use a decimal comma are not supported.
+- **Decimal comma:** one clear decimal comma in a number column ("1,5", "1.310,25") sets how "1.310" and "1,310" are read in the sheet; columns that disagree decide for themselves. Without evidence "1,200" is 1200 and "1.310" is 1.31, and the import says so.
 
 # Phase 3: review fixes and the real-mission sample
 
@@ -293,3 +295,26 @@ Source: Lätt et al., *Proc. Estonian Acad. Sci.* 63(2S), 200–209 (2014), doi:
     - All 6U contact masks and link elevations are 10°.
     - All samples set `batteryEfficiency: '0.9'`.
     - Timing tests use relaxed limits when `process.env.CI` is set (perf 100 ms, trade study 1.5 s).
+
+# Imaging payload
+
+## 20. Imaging payload (`src/payload/`)
+- **Model:** spherical, non-rotating Earth (R = 6378.137 km); circular orbit at the mean altitude; one detector with square pixels; UV to SWIR (below 3 µm).
+- **Geometry**
+  - GSD = p·H/f (NOAA CRSRA instructions, item j).
+  - Off-nadir: sin i = (R+h)/R·sin θ, slant range ρ = (R+h)·cos θ − R·cos i, GSD along = ρ·p/f, GSD across = along/cos i.
+  - Swath = ground arc between the field edges.
+  - Diffraction = 1.22·λ·h/D. Q = λ·f#/p.
+- **Timing:** ground speed = √(µ/(R+h))·R/(R+h). Line rate = speed/GSD. Longest integration = smear limit/line rate.
+- **Data**
+  - Raw rate = pixels × bits × samples per pixel × line rate (or rows × frame rate). Divide by the compression ratio for the output rate.
+  - Imaging time comes from an operating mode, a time per orbit, or target accesses × strip length / ground speed.
+  - Area per day = swath × ground speed × imaging time. It is gross: no overlap, cloud or night removal.
+- **NOAA NET and NESR** (item l, p. 10) are coded exactly as printed.
+  - NET = R²·h·c·n_tot / (λ·A_opt·τ_opt·T_int·η·0.4^((f#/pitch)·λ)·√N_co-add), which reduces to W (W/sr for a point target).
+  - NESR = 4·f#²·h·c·n_tot / (π·λ·Δλ·τ_opt·τ_atm·A_det·η·T_int), W/(m²·sr·m). As printed it has no co-add term and no obscuration.
+  - Both are consistent with first-principles photon counting (tested), but no published worked example was found, so they are **not independently validated**.
+  - The form requires them for bands with GSD ≤ 5 m at the lowest operable altitude.
+- **SNR** = √N·S/√(S + n²), from a radiance the user enters. Shot and read noise only.
+- **Missing inputs:** each result has a value or a reason (`PayloadBudget.why`). The only default is samples per pixel = number of bands.
+- **Not covered:** SAR, LIDAR, thermal imagers (NEDT), several detectors with different pitches, MTF, dark current, saturation.

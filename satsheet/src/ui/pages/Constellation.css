@@ -1,0 +1,21 @@
+/* Constellation page */
+.con-grid { display: grid; grid-template-columns: 370px minmax(0, 1fr); gap: 12px; align-items: start; margin-top: 12px; }
+@media (max-width: 1080px) { .con-grid { grid-template-columns: 1fr; } }
+.con-form { display: flex; flex-direction: column; gap: 8px; }
+.con-group { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-3); font-weight: 600; border-bottom: 1px solid var(--border); padding-bottom: 2px; margin-top: 6px; }
+.con-field { display: grid; grid-template-columns: minmax(0, 1fr) 196px; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
+.con-field .select { width: 100%; min-width: 0; }
+.con-num { display: grid; grid-template-columns: minmax(0, 1fr) 30px; align-items: center; gap: 6px; }
+.con-num .input { text-align: right; width: 100%; }
+.con-upto { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.con-check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); }
+.con-verdict { padding: 10px 14px; font-size: 13px; line-height: 1.5; }
+.con-callout { margin: 0 14px 10px; }
+.con-scroll { overflow-x: auto; }
+.con-note { margin: 0; padding: 10px 14px 12px; font-size: 12px; color: var(--text-3); line-height: 1.5; }
+.con-size td:nth-child(3) { width: 50%; }
+.con-track { position: relative; height: 16px; }
+.con-bar { position: absolute; left: 0; top: 3px; height: 10px; border-radius: 0 4px 4px 0; background: var(--chart-1); opacity: 0.45; }
+.con-meets .con-bar { opacity: 1; }
+.con-meets td { font-weight: 600; }
+.con-need { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text-2); }

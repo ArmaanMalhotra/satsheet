@@ -22,7 +22,7 @@ import './Baselines.css';
 const QUICK = ['SRR', 'PDR', 'CDR', 'FRR'];
 
 export function BaselinesPage() {
-  const { project, evaluation, orbitSummary, links, orbit } = useDerived();
+  const { project, evaluation, orbitSummary, links, orbit, ext } = useDerived();
   const baselines = project.baselines ?? [];
   const [name, setName] = useState('');
   const [note, setNote] = useState('');
@@ -64,7 +64,7 @@ export function BaselinesPage() {
     const n = name.trim() || `Baseline ${baselines.length + 1}`;
     let id = '';
     useProjectStore.getState().update((p) => {
-      const b = createBaseline(p, n, note.trim() || undefined, orbitSummary, { createdAt: new Date().toISOString() });
+      const b = createBaseline(p, n, note.trim() || undefined, orbitSummary, { createdAt: new Date().toISOString(), timeline: ext.timeline });
       id = b.id;
       p.baselines = [...(p.baselines ?? []), b];
     });

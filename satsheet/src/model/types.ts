@@ -16,6 +16,9 @@
  *   in formulas: lowercase [a-z][a-z0-9_]*, unique within their namespace.
  */
 
+import type { SimEvaluation, SimTimeline } from '../sim/types';
+import type { AdcsConfig, AdcsResult, ComponentLayout, MassPropertiesResult } from '../adcs/types';
+
 export type Id = string;
 
 /* ------------------------------------------------------------------ */
@@ -64,6 +67,59 @@ export interface Project {
   lifetime?: LifetimeConfig;
   /** Propulsion / delta-v budget. */
   propulsion?: PropulsionConfig;
+  /** Mass properties, disturbance torques, actuators and pointing budget (src/adcs/types.ts). */
+  adcs?: AdcsConfig;
+  /** Optical imaging payload (one imager, one detector pitch). */
+  payload?: PayloadConfig;
+  /** Licensing & debris inputs that no other page holds (see src/regulatory). */
+  regulatory?: RegulatoryConfig;
+  /** Launch provider / deployer rules to check against. */
+  launch?: LaunchConfig;
+  /** Satellites flown together, for revisit and coverage (src/constellation). */
+  constellation?: ConstellationConfig;
+}
+
+/** Walker pattern i: T/P/F on this project's orbit, and what counts as seeing a point on the ground. */
+export interface ConstellationConfig {
+  total: number;
+  planes: number;
+  /** Phasing F: satellites in neighbouring planes are offset by F·360°/T. */
+  phasing: number;
+  /** 'delta': planes spread over 360° of node; 'star': over 180° (polar constellations). */
+  spread: 'delta' | 'star';
+  view: { kind: 'offNadir' | 'elevation'; deg: number };
+  /** Daylight only: Sun elevation at the point, deg. null = day and night. */
+  minSunElevationDeg?: number | null;
+  /** Where revisit is measured: this project's imaging targets, or a set of latitudes. */
+  points: 'targets' | 'latitudes';
+  days: number;
+  /** Longest gap the customer accepts, hours. */
+  needHours?: number;
+}
+
+export type LaunchGuideId = 'cds-14.1' | 'spacex-v11' | 'exopod-nova-1.2';
+export type FormFactor = '1U' | '1.5U' | '2U' | '3U' | '4U' | '6U' | '6UXL' | '8U' | '12U' | '16U' | 'other';
+
+/** Inputs for the launch compliance check (src/compliance). A missing value is reported as "not provided", never as a pass. */
+export interface LaunchConfig {
+  guides: LaunchGuideId[];
+  formFactor: FormFactor;
+  /** Separation speed from the launch vehicle or dispenser, m/s. */
+  separationSpeedMps?: number;
+  /** First transmission after separation, minutes. */
+  transmitDelayMin?: number;
+  /** First appendage deployment after separation, minutes. */
+  deployDelayMin?: number;
+  /** First attitude manoeuvre after separation, minutes. */
+  attitudeDelayMin?: number;
+  /** First propulsive manoeuvre after separation, days. */
+  propulsionDelayDays?: number;
+  /** Lowest elastic natural frequency (fixed base), Hz. */
+  firstModeHz?: number;
+  /** Items only the team can confirm, by rule id. */
+  confirmed?: Record<string, { answer: 'yes' | 'no'; note?: string }>;
+  /** Mass last reported to the launch provider; later values must stay inside its tolerance. */
+  submittedMass?: { massKg: number; date: string };
 }
 
 /** Built-in property keys. Projects may add more (custom keys must be slugs). */
@@ -117,6 +173,8 @@ export interface Component {
   thermal?: { opMinC?: number; opMaxC?: number; survMinC?: number; survMaxC?: number };
   /** Phase 2: catalogue item this component was created from / swapped to. */
   catalogId?: string;
+  /** Position, shape and size for CG and inertia (src/adcs/types.ts). */
+  layout?: ComponentLayout;
 }
 
 export interface ValueEntry {
@@ -153,6 +211,11 @@ export interface Mode {
 export interface ModeDuty {
   kind: 'fraction' | 'minutesPerOrbit' | 'eclipse' | 'sunlit' | 'contact' | 'remainder' | 'none';
   value?: number;
+  /**
+   * (additive, mission simulation) For 'fraction' and 'minutesPerOrbit': run during every imaging-target access
+   * window instead of a fixed share of each orbit. The per-orbit budgets still use kind and value.
+   */
+  duringTargets?: boolean;
 }
 
 export interface Parameter {
@@ -208,6 +271,8 @@ export interface GroundStation {
   minElevationDeg: number;
   /** Include this station when computing contact time for the data budget. Default true. */
   useForData?: boolean;
+  /** Coordinates of a station added by hand that nobody has entered yet. */
+  toPlace?: ('latDeg' | 'lonDeg')[];
 }
 
 /* ------------------------------------------------------------------ */
@@ -245,9 +310,13 @@ export interface OrbitResults {
   stations: StationResults[];
   /** Aggregate over stations with useForData !== false (time when at least one is in view). */
   contactMinPerDay: number;
+  /** (additive) Longest time in one pass over a data station with the satellite in eclipse, minutes. */
+  longestEclipseContactMin?: number;
   passesPerDay: number;
   maxGapHours: number;
   warnings: string[];
+  /** (additive) The window that eclipseEvents, passes and accesses cover. */
+  window?: { startUtc: string; durationDays: number };
   /** Phase 2b: imaging target access/revisit (when targets given). */
   targets?: TargetAccessResult[];
 }
@@ -277,6 +346,8 @@ export interface Pass {
 export interface OrbitSummary {
   periodMin: number;
   altitudeKm: number;
+  /** (additive) Mean eccentricity. altitudeKm is the TIME-AVERAGED altitude, so a = (R + altitudeKm)/(1 + e²/2). */
+  eccentricity?: number;
   inclinationDeg: number;
   eclipseFractionMax: number;
   eclipseFractionMean: number;
@@ -286,9 +357,13 @@ export interface OrbitSummary {
   betaMaxDeg: number;
   noEclipseDays: number;
   contactMinPerDay: number;
+  /** (additive) Longest time in one pass over a data station with the satellite in eclipse, minutes. */
+  longestEclipseContactMin?: number;
   passesPerDay: number;
   maxGapHours: number;
   model: string;
+  /** Sum of accesses per day over all imaging targets (absent when the project has none). */
+  targetAccessesPerDay?: number;
 }
 
 /* ------------------------------------------------------------------ */
@@ -403,7 +478,7 @@ export interface Requirement {
   rationale?: string;
   status: 'draft' | 'in-review' | 'approved';
   parentId?: Id | null;
-  verification: Array<'analysis' | 'test' | 'inspection' | 'review' | 'auto'>;
+  verification: Array<'analysis' | 'test' | 'demonstration' | 'inspection' | 'review' | 'auto'>;
   /** Machine-checkable part. If absent, the requirement shows as "unchecked". */
   check?: {
     left: string;            // expression, e.g. "spacecraft.mass.mev"
@@ -413,6 +488,33 @@ export interface Requirement {
     warnBandPct?: number;
   };
   tags?: string[];
+  /** (additive) Where the requirement comes from, e.g. "Launch agreement" / "3.3.4". */
+  source?: { document: string; clause?: string };
+  /** (additive) Results of verification activities, oldest first. The last one per method counts. */
+  records?: VerificationRecord[];
+  /** (additive) Accepted non-compliance. Counts only with a reference and an approver. */
+  /** `covers`: value and limit of the live check (SI) and the failed results when it was granted. A larger shortfall or a new failure needs a new decision. */
+  waiver?: { reference: string; approvedBy: string; reason?: string; date?: string; covers?: { left?: number; right?: number; unit?: string; failed?: Id[] } };
+}
+
+export type VerificationMethod = Requirement['verification'][number];
+
+export interface VerificationRecord {
+  id: Id;
+  method: Exclude<VerificationMethod, 'auto'>;
+  result: 'pass' | 'fail';
+  /** Measured value with its unit, e.g. "3.86 kg". Compared with the live limit, so a changed limit is noticed. */
+  measured?: string;
+  /** Report, run or drawing number, or a link. A pass without evidence does not close the requirement. */
+  evidence?: string;
+  /** ISO date. */
+  date?: string;
+  /** Full UTC time when it comes from a test run, to order results of the same day. */
+  recordedAt?: string;
+  by?: string;
+  note?: string;
+  /** Limit when the result was recorded (SI, and its unit): without a measured value, a changed limit needs a recheck. */
+  limitAtRecord?: { si: number; unit: string };
 }
 
 /* ------------------------------------------------------------------ */
@@ -423,6 +525,8 @@ export interface Requirement {
 export interface ExternalInputs {
   orbit?: OrbitSummary | null;
   links?: LinkResult[];
+  /** (additive) Event times for the mission simulation (buildTimeline in src/sim); without it sim.* values are errors. */
+  timeline?: SimTimeline | null;
 }
 
 export interface PropEval {
@@ -467,6 +571,8 @@ export interface MassBudget {
   systemMarginPct: number;
   totalWithSystemMargin: number; // kg
   effectiveMarginPct: number; // (totalWithSystemMargin / totalCbe − 1) × 100
+  /** Parts with no mass entered (an entered 0 is a mass). Totals are too low while this is not empty. */
+  missing?: string[];
 }
 
 export interface ModePowerContinuous {
@@ -515,6 +621,8 @@ export interface PowerBudget {
     requiredArrayEnergyWh?: number;
   };
   battery: { capacityWh: number; maxDodPct: number };
+  /** (additive, engine) Efficiencies used, fractions. */
+  efficiency?: { eclipsePath: number; daylightPath: number; battery: number };
   /** Piecewise-constant load/generation profile over one orbit for charting. */
   profile: { tMin: number; loadW: number; generationW: number; socPct: number; modeId: Id; sunlit: boolean }[];
   warnings: string[];
@@ -541,6 +649,8 @@ export interface RequirementEval {
   left?: number;               // SI
   right?: number;              // SI
   unit?: string;               // SI unit of both sides
+  /** Unit the check is written in ("%", "dB", "kg"), when known: dimensionless values are unreadable without it. */
+  displayUnit?: string;
   /** Positive = headroom. For <=: (right − left)/|right|·100. */
   marginPct?: number;
   /** Requirement text with {{…}} replaced by formatted live values. */
@@ -561,7 +671,7 @@ export interface RefInfo {
   label: string;               // "Battery Pack · Mass (MEV)"
   si: number;
   unit: string;
-  group: 'component' | 'parameter' | 'orbit' | 'power' | 'data' | 'link' | 'mass' | 'thermal' | 'lifetime' | 'deltav';
+  group: 'component' | 'parameter' | 'orbit' | 'power' | 'data' | 'link' | 'mass' | 'thermal' | 'lifetime' | 'deltav' | 'sim' | 'payload' | 'adcs';
   /** (additive, engine) Suggested display unit, e.g. 'g', '%', 'deg'. */
   displayUnit?: string;
 }
@@ -582,6 +692,81 @@ export interface Evaluation {
   deltaV?: DeltaVBudget;
   /** Phase 2b: orbital lifetime (present when project.lifetime is set). */
   lifetime?: LifetimeResult;
+  /** Present when project.adcs is set or any component has a layout. */
+  massProperties?: MassPropertiesResult;
+  /** Present when project.adcs is set. */
+  adcs?: AdcsResult;
+  /** Imaging payload (present when project.payload is set). */
+  payload?: PayloadBudget;
+  /** Mission simulation, reference case (present when ExternalInputs.timeline is given and the budgets have no errors). */
+  sim?: SimEvaluation;
+}
+
+/* ------------------------------------------------------------------ */
+/* Licensing & debris (inputs for src/regulatory)                      */
+/* ------------------------------------------------------------------ */
+
+/** Service a downlink is licensed in (ITU Radio Regulations Art. 1 / Art. 5 allocation). Never guessed. */
+export type RadioService =
+  | 'eess' // Earth exploration-satellite (imagery, sensing data)
+  | 'metsat' // Meteorological-satellite
+  | 'space-operation' // TT&C
+  | 'space-research'
+  | 'fss' // Fixed-satellite
+  | 'mss' // Mobile-satellite
+  | 'bss' // Broadcasting-satellite
+  | 'amateur' // Amateur-satellite
+  | 'other';
+
+/** Everything here is optional: a missing value is reported as "needs your input", never assumed. */
+export interface RegulatoryConfig {
+  /** Country whose administration licenses the spacecraft. */
+  administration?: 'us' | 'uk' | 'other';
+  administrationName?: string;
+  /** Answers to the filing questions. */
+  answers?: {
+    usMarketAccess?: boolean;
+    experimental?: boolean;
+    amateur?: boolean;
+    /** Any commercial interest in the amateur communications. */
+    pecuniary?: boolean;
+    imagesEarth?: 'yes' | 'assurance-only' | 'no';
+    /** Remote-sensing system operated from the US or by a US person. */
+    usRemoteSensing?: boolean;
+  };
+  /** Post-mission disposal rule to check against; default follows the administration. */
+  disposalRule?: 'fcc-5' | 'esa-5' | 'uk-25' | 'nasa-25' | 'custom';
+  customDisposalYears?: number;
+  customDisposalSource?: string;
+  /** Planned operating life (years from deployment to end of mission). */
+  missionYears?: number;
+  /** Number of satellites in the application / constellation. */
+  satelliteCount?: number;
+  smallestDimensionCm?: number;
+  /** 'natural' = altitude decays during the mission; 'maintained' = held until end of mission. */
+  altitudeControl?: 'natural' | 'maintained';
+  /** Can make collision-avoidance and de-orbit manoeuvres. */
+  canManeuver?: boolean;
+  /** Perigee after the end-of-mission disposal burn (km). Unset = drag only from the mission orbit. */
+  disposalPerigeeKm?: number;
+  /** Lowest altitude at which the downlinks still transmit (km). Unset = perigee of today's orbit. */
+  lowestTransmitAltitudeKm?: number;
+  /** Year the spacecraft re-enters (sets the population density). */
+  reentryYear?: number;
+  /** Objects predicted to survive re-entry with more than 15 J each. */
+  survivingDebris?: { id: Id; name: string; areaM2: number; count: number }[];
+  /** User states that a re-entry analysis found no surviving object above 15 J. */
+  noSurvivingDebris?: boolean;
+  /** Overrides the built-in population density under the orbit (people per km²). */
+  populationDensityKm2?: number;
+  /** Results copied from NASA DAS or a higher-fidelity tool. */
+  das?: { version?: string; largeObjectProbability?: number; smallObjectProbability?: number; casualtyRisk?: number };
+  /** Probability that the disposal plan succeeds (0–1). */
+  disposalSuccess?: number;
+  /** Yes/no statements only the team can make, by checklist key. */
+  attestations?: Record<string, boolean>;
+  /** Emission data per downlink, by link id. */
+  downlinks?: Record<Id, { service?: RadioService; emissionBandwidthHz?: number; spectralPeakDb?: number }>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -590,7 +775,7 @@ export interface Evaluation {
 
 export interface GoldenResult {
   id: string;
-  area: 'engine' | 'orbit' | 'link' | 'power';
+  area: 'engine' | 'orbit' | 'link' | 'power' | 'payload' | 'adcs';
   title: string;
   source: string;              // citation
   quantity: string;            // what is compared, e.g. "Eclipse fraction"
@@ -621,6 +806,8 @@ export interface ReportContext {
   review?: { phase?: 'SRR' | 'PDR' | 'CDR' | 'FRR' | 'other'; documentId?: string; revision?: string; author?: string; organisation?: string };
   /** Phase 2 (additive, export): golden validation results to list in a "Verification summary" appendix. */
   validation?: GoldenResult[];
+  /** (additive) What the evaluation was computed with; the verification matrix needs it to test measured values. */
+  ext?: ExternalInputs;
 }
 
 /* ------------------------------------------------------------------ */
@@ -690,6 +877,8 @@ export interface Baseline {
   snapshot: Project;
   /** Key results at the time, so comparisons work without recomputing the orbit. */
   orbitSummary?: OrbitSummary | null;
+  /** (additive) Event times at the time, so sim.* values can be compared too. */
+  timeline?: SimTimeline | null;
 }
 
 export interface FieldChange { path: string; label: string; before: string; after: string }
@@ -737,7 +926,7 @@ export interface TradeStudy {
 
 export interface TradeStudyResult {
   studyId: Id;
-  points: { input: number; inputUnit: string; outputs: Record<string, number>; pass: number; warn: number; fail: number }[];
+  points: { input: number; inputUnit: string; outputs: Record<string, number>; pass: number; warn: number; fail: number; /** Checks without a final result, such as a mass limit while parts have no mass. */ open?: number }[];
   outputUnits: Record<string, string>;
   /** Smallest/largest input for which all checked requirements pass, if any. */
   feasibleMin?: number;
@@ -774,12 +963,16 @@ export interface LifetimeConfig {
 
 export interface LifetimeResult {
   lifetimeYears: number;
+  /** The same orbit near solar minimum, years. Present when the selected activity is higher and the lifetime is within 5 years or the limit. */
+  lowActivityYears?: number;
   /** Altitude vs time samples for a decay chart. */
   samples: { tYears: number; altitudeKm: number }[];
   ballisticCoefficientKgM2: number;
   model: string;
   compliant: boolean;
   warnings: string[];
+  /** Parts without a mass that make this lifetime too short. Absent when none do. */
+  missingMass?: string[];
 }
 
 export interface Maneuver {
@@ -828,4 +1021,81 @@ export interface TargetAccessResult {
   accessesPerDay: number;
   meanRevisitHours: number;
   maxRevisitHours: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* Imaging payload (optical, UV to SWIR)                               */
+/* ------------------------------------------------------------------ */
+
+export interface PayloadBand {
+  id: Id;
+  name: string;
+  /** Expression strings; an empty or absent one leaves the results that need it uncomputed. */
+  wavelength?: string;        // "560 nm"
+  bandwidth?: string;         // FWHM, "35 nm"
+  transmittance?: string;     // optics + filter, "54 %"
+  quantumEfficiency?: string; // "50 %"
+  atmTransmittance?: string;  // upward atmospheric transmittance, for NESR only
+  /** At-aperture spectral radiance for SNR, e.g. "100 W/m^2/um" (per steradian understood). */
+  radiance?: string;
+}
+
+/** How imaging time per day is found: an operating mode's share of the orbit, a time per orbit, or target accesses. */
+export type PayloadCollection = 'mode' | 'duty' | 'targets';
+
+export interface PayloadConfig {
+  name?: string;
+  kind: 'linescan' | 'framing';
+  /** Expression strings. */
+  pixelPitch?: string;
+  focalLength?: string;
+  aperture?: string;
+  obscuration?: string;
+  pixelsAcross?: string;
+  /** Framing imagers only: rows along track. */
+  pixelsAlong?: string;
+  /** Framing imagers only: frames per second. */
+  frameRate?: string;
+  /** Highest line rate (or frame rate) the sensor supports; only used for a warning. */
+  maxImagingRate?: string;
+  bitDepth?: string;
+  /** Samples stored per pixel; empty = number of bands. Use 1 for a Bayer colour mosaic. */
+  channels?: string;
+  compression?: string;
+  lowestAltitude?: string;
+  offNadir?: string;
+  integrationTime?: string;
+  smearLimit?: string;
+  readNoise?: string;
+  coadds?: string;
+  bands: PayloadBand[];
+  collection: PayloadCollection;
+  collectionModeId?: Id;
+  imagingTimePerOrbit?: string;
+  /** Strip length imaged on each target access. */
+  stripLength?: string;
+}
+
+export interface PayloadBandResult {
+  id: Id;
+  name: string;
+  /** SI values by name; a missing one has its reason in `why`. */
+  values: Record<string, number>;
+  why: Record<string, string>;
+}
+
+export interface PayloadBudget {
+  name: string;
+  kind: 'linescan' | 'framing';
+  /** Resolved inputs, SI. */
+  inputs: Record<string, number>;
+  /** Results, SI, keyed like the payload.* references. "_low" = at the lowest operable altitude. */
+  values: Record<string, number>;
+  /** Why a result is absent, e.g. "Pixel pitch is not set". */
+  why: Record<string, string>;
+  bands: PayloadBandResult[];
+  /** Invalid (not merely missing) inputs. */
+  errors: string[];
+  warnings: string[];
+  model: string;
 }

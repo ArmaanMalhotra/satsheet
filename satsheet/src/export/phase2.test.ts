@@ -81,7 +81,7 @@ describe('phase 2 sections', () => {
   });
   it('lifetime: compliance plus a decay chart with the disposal limit line', () => {
     const s = buildLifetime(p2)!;
-    expect(kv(tbl(s, 'lifetime_kv'), 'Compliance')!.status).toBe('pass');
+    expect(kv(tbl(s, 'lifetime_kv'), 'Compliance by drag alone')!.status).toBe('pass');
     expect(tbl(s, 'lifetime_samples').pdf).toBe(false); // samples go to the XLSX only
     const chart = s.charts![0];
     expect(chart.vLines![0].x).toBe(5);

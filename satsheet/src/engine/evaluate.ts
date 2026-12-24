@@ -35,15 +35,21 @@ import type {
   ThermalBudget,
   DeltaVBudget,
   LifetimeResult,
+  PayloadBudget,
   Requirement,
   RequirementEval,
 } from '../model/types';
-import { evalNode, ExprError, parseExpression, type Node, type Quantity } from './expr';
+import { evalNode, ExprError, collectRefs, parseExpression, type Node, type Quantity } from './expr';
 import { policyTable } from './margins';
 import { allocateModes, computePowerBudget, solarArrayOutputW, type Allocation, type ModeLoad } from './power';
 import { computeThermal } from './thermal';
+import { SIM_REFS, simInputs, simulate, type SimEvaluation } from '../sim';
 import { estimateLifetime } from '../orbit/lifetime';
 import { computeDeltaVBudget, type ResolvedManeuver } from '../orbit/deltav';
+import { pfdMarginDb, REGULATORY_ORBIT_REFS } from '../regulatory/bridge';
+import { computePayload } from '../payload/compute';
+import { PAYLOAD_REFS } from '../payload/refs';
+import { adcsNode, adcsReferences, isAdcsPath, lookupAdcs, massPropsNode } from '../adcs/node';
 import {
   describeDim,
   dimEq,
@@ -77,6 +83,10 @@ export class CycleError extends EngineError {
 }
 
 /** Message shown next to the item itself (includes which reference failed). */
+/** What a new blank project starts with (src/samples). */
+const STARTER_ARRAY = '10 W';
+const STARTER_BATTERY = '20 Wh';
+
 function itemMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
@@ -91,7 +101,7 @@ function rootMessage(e: unknown): string {
 /* Constants                                                           */
 /* ------------------------------------------------------------------ */
 
-export const RESERVED_FIRST_SEGMENTS = ['system', 'orbit', 'power', 'data', 'link', 'thermal', 'lifetime', 'deltav'];
+export const RESERVED_FIRST_SEGMENTS = ['system', 'orbit', 'power', 'data', 'link', 'thermal', 'lifetime', 'deltav', 'sim'];
 const FIELDS = new Set(['cbe', 'mev', 'own', 'margin']);
 const SYSTEM_FIELDS = new Set(['cbe', 'mev', 'total', 'margin']);
 const SLUG_RE = /^[a-z][a-z0-9_]*$/;
@@ -191,6 +201,9 @@ interface ResolvedRef {
   q: Quantity;
   displayUnit?: string;
 }
+
+/** Built-in component values where a negative number is always a mistake. */
+const NON_NEGATIVE = new Set(['mass', 'power', 'data_rate', 'volume']);
 
 export class EngineContext {
   readonly project: Project;
@@ -382,6 +395,42 @@ export class EngineContext {
   }
 
   /** Own value of ONE unit (SI) or null when absent. */
+  /** Is this property written down for every part, for this mode or for all modes? Only then does a total of 0 mean zero; an entered 0 counts. */
+  complete(pk: string, modeId?: string): boolean {
+    const text = (v: unknown) => v !== undefined && v !== null && String(v).trim() !== '';
+    const modes = modeId ? [modeId] : (this.project.modes ?? []).map((m) => m.id);
+    const filled = (c: Component) => {
+      const e = c.values?.[pk];
+      return !!e && (modes.length ? modes.every((m) => text(e.byMode?.[m] ?? e.expr)) : text(e.expr));
+    };
+    const visit = (c: Component): boolean => {
+      const kids = this.children.get(c.id) ?? [];
+      return c.quantity === 0 || (filled(c) && (c !== this.root || !kids.length)) || (kids.length > 0 && kids.every(visit));
+    };
+    return !!this.root && visit(this.root);
+  }
+
+  /** Parts at or below `c` with no mass of their own and none in the assemblies above them. An entered 0 counts as a mass. */
+  missingMass(c: Component): string[] {
+    if (!this.props.has('mass')) return [];
+    const has = (x: Component) => {
+      const v = x.values?.mass?.expr;
+      return v !== undefined && v !== null && String(v).trim() !== '';
+    };
+    for (let p = this.compById.get(c.parentId ?? ''), i = 0; p && p !== this.root && i < 100; p = this.compById.get(p.parentId ?? ''), i++) if (has(p)) return [];
+    // One mass for the whole spacecraft and none below it, such as an as-weighed total.
+    if (this.root && has(this.root) && !this.reachable.some((x) => x !== this.root && has(x))) return [];
+    const out: string[] = [];
+    const visit = (x: Component) => {
+      if (x.quantity === 0 || (x !== this.root && has(x))) return;
+      const kids = this.children.get(x.id) ?? [];
+      if (!kids.length && x !== this.root) out.push(x.name);
+      kids.forEach(visit);
+    };
+    visit(c);
+    return out;
+  }
+
   own(c: Component, pk: string, modeId: string | null): Quantity | null {
     const entry = c.values?.[pk];
     if (!entry) return null;
@@ -398,6 +447,10 @@ export class EngineContext {
         const prop = this.props.get(pk)!;
         if (isDimless(q.d)) throw new EngineError(`Missing unit: ${prop.label} needs ${describeDim(want)} (e.g. "${q.v} ${prop.displayUnit || unitStringOf(want)}")`);
         throw new EngineError(`${prop.label} must be ${describeDim(want)} (${unitStringOf(want) || 'dimensionless'}), got ${describeDim(q.d)} (${unitStringOf(q.d) || 'dimensionless'})`);
+      }
+      // A negative part would silently cancel real ones and let a mass or power limit pass.
+      if (q.v < 0 && NON_NEGATIVE.has(pk)) {
+        throw new EngineError(`${this.props.get(pk)!.label} cannot be negative${pk === 'power' ? ': enter solar generation on the Modes & power page, not as a load' : ''}`);
       }
       return q;
     });
@@ -484,6 +537,8 @@ export class EngineContext {
     let v = q.v;
     if (v < 0) throw new EngineError(`${label} cannot be negative (got ${v})`);
     if (v > max) {
+      // "110 %" is a typo, not 1.1 %: only a number written without % is re-read as percent.
+      if (max === 1 && String(src).includes('%')) throw new EngineError(`${label} must be between 0 and 100 % (got "${src}")`);
       if (max === 1 && v <= 100) {
         warnings.push(`${label}: "${src}" was read as ${v} %. Write "${v} %" to make this explicit.`);
         v = v / 100;
@@ -599,8 +654,11 @@ export class EngineContext {
         modes: this.project.modes ?? [],
         loads,
         alloc,
+        longestEclipseContactMin: o.longestEclipseContactMin,
         warnings,
       });
+      if (P?.arrayMode === 'direct' && P.sunlitGenerationW?.trim() === STARTER_ARRAY && P.batteryCapacityWh?.trim() === STARTER_BATTERY && budget.scenario.energyConsumedWh > 0)
+        budget.warnings.push(`The ${STARTER_ARRAY} of array power and the ${STARTER_BATTERY} battery are the starting values of a new project, not yours. Enter your own in Modes & power.`);
       for (const e of errors) budget.warnings.unshift(`Error: ${e}`);
       return { budget, errors };
     });
@@ -642,6 +700,10 @@ export class EngineContext {
         if (li) {
           rate = li.dataRateBps;
           rateSet = true;
+          const m = this.linkResultBySlug.get(li.slug)?.marginDb;
+          if (m !== undefined && m < 0) warnings.push(`Link "${li.name}" does not close at this data rate (margin ${m.toFixed(1)} dB), so the downlink capacity shown cannot be reached at that elevation.`);
+          const low = (this.project.groundStations ?? []).filter((s) => s.useForData !== false && s.minElevationDeg < li.elevationDeg - 1e-9);
+          if (low.length) warnings.push(`${low.map((s) => `"${s.name}"`).slice(0, 3).join(', ')}${low.length > 3 ? ` and ${low.length - 3} more` : ''} count${low.length === 1 ? 's' : ''} passes below ${li.elevationDeg}°, the elevation at which link "${li.name}" is worked out. Its margin is lower there, so part of this contact time may not carry the full data rate.`);
         } else warnings.push('The selected downlink link no longer exists; using the downlink rate expression.');
       }
       if (!rateSet) {
@@ -809,11 +871,19 @@ export class EngineContext {
     return t.mev * (1 + this.sysMargin);
   }
 
-  /** Mean altitude (km) and eccentricity from orbit results, else from the orbit elements. */
+  /** Altitude a − R (km) and eccentricity from orbit results, else from the orbit elements. */
   orbitAltEcc(warnings: string[]): { altitudeKm: number; eccentricity: number } {
     const o = this.ext.orbit;
-    const el = this.project.orbit?.elements;
-    if (o && Number.isFinite(o.altitudeKm)) return { altitudeKm: o.altitudeKm, eccentricity: el?.eccentricity ?? 0 };
+    const spec = this.project.orbit;
+    const el = spec?.elements;
+    if (o && Number.isFinite(o.altitudeKm)) {
+      // Summaries saved before `eccentricity` existed: read it from the active source only. The elements block
+      // stays in the project when a TLE/OMM is used and then describes a different orbit.
+      const fromSource = spec?.source === 'tle' ? Number(`.${(spec.tle?.line2 ?? '').substring(26, 33).trim()}`) : spec?.source === 'omm' ? Number(spec.omm?.ECCENTRICITY) : el?.eccentricity;
+      const e = o.eccentricity ?? fromSource ?? 0;
+      const ecc = Number.isFinite(e) && e >= 0 && e < 1 ? e : 0;
+      return { altitudeKm: (R_EARTH_KM + o.altitudeKm) / (1 + (ecc * ecc) / 2) - R_EARTH_KM, eccentricity: ecc };
+    }
     if (el && Number.isFinite(el.altitudeKm)) {
       warnings.push('No orbit results yet: using the altitude from the orbit elements.');
       return { altitudeKm: el.altitudeKm, eccentricity: el.eccentricity ?? 0 };
@@ -847,6 +917,11 @@ export class EngineContext {
         result = { lifetimeYears: NaN, samples: [], ballisticCoefficientKgM2: NaN, model: 'not computed', compliant: false, warnings: [] };
       } else {
         result = estimateLifetime({ altitudeKm, eccentricity, massKg: mass, dragAreaM2: area, cd, solarActivity: L.solarActivity ?? 'moderate', limitYears });
+        if (L.solarActivity !== 'low' && result.lifetimeYears <= Math.max(5, limitYears)) {
+          const low = estimateLifetime({ altitudeKm, eccentricity, massKg: mass, dragAreaM2: area, cd, solarActivity: 'low', limitYears });
+          result.lowActivityYears = low.lifetimeYears;
+          if (result.compliant && !low.compliant) warnings.push(`Compliant only at ${L.solarActivity ?? 'moderate'} solar activity or higher: near solar minimum the same orbit lasts ${low.lifetimeYears >= 200 ? 'more than 200' : low.lifetimeYears.toFixed(1)} yr, over the ${limitYears}-year limit. Use "low" for a conservative disposal case.`);
+        }
         if (!Number.isFinite(result.lifetimeYears)) errors.push(result.warnings[0] ?? 'Lifetime could not be computed');
       }
       result.warnings.unshift(...warnings, ...errors.map((e) => `Error: ${e}`));
@@ -872,7 +947,10 @@ export class EngineContext {
       const isp = tryNum(() => this.cfg('prop.isp', P.ispS, DIMS.time, 'Specific impulse').v);
       const wet = tryNum(() => this.systemMassTotal());
       const propKg = P.propellantMassExpr && P.propellantMassExpr.trim() !== '' ? tryNum(() => this.cfg('prop.mass', P.propellantMassExpr, DIMS.mass, 'Loaded propellant').v) : undefined;
-      const { altitudeKm } = this.orbitAltEcc(warnings);
+      const { altitudeKm, eccentricity } = this.orbitAltEcc(warnings);
+      if (eccentricity > 0.01 && (P.maneuvers ?? []).some((m) => m.kind !== 'custom' && m.kind !== 'attitude')) {
+        warnings.push(`Eccentric orbit (e = ${eccentricity.toFixed(3)}): computed manoeuvres assume a circular orbit at the semi-major axis. Drag make-up is underestimated (drag peaks at perigee); enter those Δv values yourself.`);
+      }
       const maneuvers: ResolvedManeuver[] = (P.maneuvers ?? []).map((m) => {
         const r: ResolvedManeuver = { id: m.id, name: m.name, kind: m.kind };
         if (m.dvExpr && m.dvExpr.trim() !== '') r.dvMs = tryNum(() => this.cfg(`prop.dv.${m.id}`, m.dvExpr, VELOCITY, `Δv of "${m.name}"`).v);
@@ -904,10 +982,86 @@ export class EngineContext {
         if (budget.availableDvMs !== undefined && !Number.isFinite(budget.availableDvMs)) {
           errors.push('Loaded propellant is not less than the wet mass');
         }
+        // A manoeuvre without its input counts as 0 m/s: keep the partial sum, but let nothing pass on it.
+        for (const m of maneuvers) {
+          const missing =
+            m.kind === 'hohmann' ? (m.targetAltitudeKm === undefined ? 'target altitude' : null)
+            : m.kind === 'dragMakeup' ? (bc === undefined ? 'ballistic coefficient (set drag area and Cd under Lifetime)' : null)
+            : m.kind === 'planeChange' ? (m.planeChangeDeg === undefined ? 'plane-change angle' : null)
+            : m.kind === 'deorbit' ? null
+            : m.dvMs === undefined ? 'Δv' : null;
+          if (missing) errors.push(`"${m.name}" has no ${missing}, so it counts as 0 m/s`);
+        }
+        if (!(isp > 0)) errors.push('Specific impulse must be positive');
       }
       budget.warnings.unshift(...warnings, ...errors.map((e) => `Error: ${e}`));
       return { budget, errors };
     });
+  }
+
+  /** Mission simulation, reference case. Throws when an input is missing, so sim.* checks are errors, never a pass. */
+  sim(): SimEvaluation {
+    return this.memo('sim', 'mission simulation', () => {
+      if (!this.ext.timeline || !this.ext.orbit) throw new EngineError('Mission simulation needs the eclipse and pass times from the orbit analysis, which are not available yet');
+      const pn = this.power();
+      if (pn.errors.length) throw new DepError(`Mission simulation is unavailable: power budget is incomplete (${pn.errors[0]})`, pn.errors[0]);
+      const dn = this.data();
+      if (dn.errors.length) throw new DepError(`Mission simulation is unavailable: data budget is incomplete (${dn.errors[0]})`, dn.errors[0]);
+      const inputs = simInputs(this.project, pn.budget, dn.budget, this.ext.timeline);
+      return { inputs, result: simulate(inputs) };
+    });
+  }
+
+  private lookupSim(segs: string[], name: string): ResolvedRef {
+    const def = SIM_REFS[segs[1] ?? ''];
+    if (!def || segs.length !== 2) throw new RefError(`Unknown simulation value "${name}" (available: ${Object.keys(SIM_REFS).map((k) => 'sim.' + k).join(', ')})`);
+    const s = this.sim();
+    const v = def.get(s.result, s.inputs);
+    if (v === null || !Number.isFinite(v)) throw new EngineError(`${name} is not available${def.missing ? ` (${def.missing})` : ''}`);
+    return { q: { v, d: def.dim }, displayUnit: def.displayUnit };
+  }
+
+  payload(): PayloadBudget | null {
+    const P = this.project.payload;
+    if (!P) return null;
+    return this.memo('payload', 'imaging payload', () => {
+      const o = this.ext.orbit;
+      const el = this.project.orbit?.source === 'elements' ? this.project.orbit.elements : undefined;
+      const altKm = o && Number.isFinite(o.altitudeKm) ? o.altitudeKm : el?.altitudeKm;
+      return computePayload(P, {
+        num: (name, src, dim, label) => {
+          try {
+            return this.cfg(`payload.${name}`, src, dim, label).v;
+          } catch (e) {
+            if (e instanceof CycleError) throw e;
+            return { error: rootMessage(e) };
+          }
+        },
+        altitude: altKm === undefined ? undefined : altKm * 1000,
+        period: o ? o.periodMin * 60 : undefined,
+        modeFraction: (id) => {
+          if (!o || !this.modeById(id)) return undefined;
+          const a = this.allocation().perMode[id];
+          return a ? (a.sunMin + a.eclMin) / o.periodMin : 0;
+        },
+        targetAccessesPerDay: o?.targetAccessesPerDay,
+      });
+    });
+  }
+
+  /** "payload" is not a reserved word (many projects have a Payload subsystem): payload.<property> still means that component. */
+  isPayloadRef(segs: string[]): boolean {
+    return segs[0] === 'payload' && segs.length > 1 && !(this.compBySlug.has('payload') && this.props.has(segs[1]));
+  }
+
+  private lookupPayload(segs: string[], name: string): ResolvedRef {
+    const def = PAYLOAD_REFS[segs[1]];
+    if (!def || segs.length !== 2) throw new RefError(`Unknown payload value "${name}" (available: ${Object.keys(PAYLOAD_REFS).map((k) => 'payload.' + k).join(', ')})`);
+    const b = this.payload();
+    if (!b) throw new EngineError(`${name} is not available: no imaging payload is set up (Imaging payload page)`);
+    const v = b.values[segs[1]];
+    if (v === undefined) throw new EngineError(`${name} is not available: ${b.why[segs[1]] ?? 'missing inputs'}`);
+    return { q: { v, d: def[0] }, displayUnit: def[1] };
   }
 
   /* ---------------- reference lookup ---------------- */
@@ -915,6 +1069,7 @@ export class EngineContext {
   lookup(name: string): ResolvedRef {
     const segs = name.split('.');
     const first = segs[0];
+    if (this.isPayloadRef(segs)) return this.lookupPayload(segs, name);
     switch (first) {
       case 'system':
         return this.lookupSystem(segs, name);
@@ -932,6 +1087,8 @@ export class EngineContext {
         return this.lookupLifetime(segs, name);
       case 'deltav':
         return this.lookupDeltaV(segs, name);
+      case 'sim':
+        return this.lookupSim(segs, name);
     }
     if (segs.length === 1) {
       if (this.paramBySlug.has(first)) return { q: this.param(first), displayUnit: this.paramDisplayUnit(first) };
@@ -941,6 +1098,7 @@ export class EngineContext {
       }
       throw new RefError(`Unknown reference "${name}"`);
     }
+    if (isAdcsPath(segs, (s) => this.compBySlug.has(s), (k) => this.props.has(k))) return lookupAdcs(this, segs, name);
     const c = this.compBySlug.get(first);
     if (!c) {
       if (this.paramBySlug.has(first)) throw new RefError(`"${first}" is a parameter and has no fields ("${name}")`);
@@ -1036,10 +1194,22 @@ export class EngineContext {
     return { q: { v, d: def[1] }, displayUnit: def[2] };
   }
 
+  /** Licensing & debris values: a missing input is an ordinary engine error, so a check on it cannot pass. */
+  private regulatory(get: () => number): number {
+    try {
+      return get();
+    } catch (e) {
+      if (e instanceof EngineError || !(e instanceof Error)) throw e;
+      throw new EngineError(e.message);
+    }
+  }
+
   private lookupOrbit(segs: string[], name: string): ResolvedRef {
     if (segs[1] === 'lifetime' && segs.length === 2) return this.lifetimeRef(LIFETIME_REFS.years, name);
+    const reg = segs.length === 2 ? REGULATORY_ORBIT_REFS[segs[1]] : undefined;
+    if (reg) return { q: { v: this.regulatory(() => reg.get(this)), d: reg.time ? DIMS.time : DIMLESS }, displayUnit: reg.displayUnit };
     const def = ORBIT_REFS[segs[1] ?? ''];
-    if (!def || segs.length !== 2) throw new RefError(`Unknown orbit value "${name}" (available: ${Object.keys(ORBIT_REFS).map((k) => 'orbit.' + k).join(', ')})`);
+    if (!def || segs.length !== 2) throw new RefError(`Unknown orbit value "${name}" (available: ${[...Object.keys(ORBIT_REFS), 'lifetime', ...Object.keys(REGULATORY_ORBIT_REFS)].map((k) => 'orbit.' + k).join(', ')})`);
     const o = this.ext.orbit;
     if (!o) throw new EngineError('Orbit results are not available yet');
     const v = def[0](o);
@@ -1053,6 +1223,7 @@ export class EngineContext {
     if (scenario && segs.length === 2) {
       const pn = this.power();
       if (pn.errors.length) throw new DepError(`"${name}" is unavailable: power budget is incomplete (${pn.errors[0]})`, pn.errors[0]);
+      if (NEEDS_LOADS.has(key) && noLoads(pn.budget) && !this.complete('power')) throw new EngineError(`${name} is not available: the loads add up to 0 W and some parts have none entered`);
       const v = scenario[0](pn.budget);
       if (Number.isNaN(v)) throw new EngineError(`${name} is not available`);
       return { q: { v, d: scenario[1] }, displayUnit: scenario[2] };
@@ -1064,6 +1235,7 @@ export class EngineContext {
       const pm = pn.budget.perMode.find((p) => p.modeId === mode.id);
       if (!pm) throw new EngineError(`No power result for mode "${key}"`);
       const def = POWER_MODE_REFS[segs[2]];
+      if (segs[2] !== 'fraction' && pm.loadWithSystemMarginW === 0 && !this.complete('power', mode.id)) throw new EngineError(`${name} is not available: the loads of this mode add up to 0 W and some parts have none entered`);
       return { q: { v: def[0](pm), d: def[1] }, displayUnit: def[2] };
     }
     throw new RefError(
@@ -1076,6 +1248,7 @@ export class EngineContext {
     if (!def || segs.length !== 2) throw new RefError(`Unknown data value "${name}" (available: ${Object.keys(DATA_REFS).map((k) => 'data.' + k).join(', ')})`);
     const dn = this.data();
     if (dn.errors.length) throw new DepError(`"${name}" is unavailable: data budget is incomplete (${dn.errors[0]})`, dn.errors[0]);
+    if (segs[1] === 'generated_per_day' && dn.budget.generatedBitsPerDay === 0 && !this.complete('data_rate')) throw new EngineError(`${name} is not available: the data rates add up to 0 and some parts have none entered`);
     const v = def[0](dn.budget);
     if (v === undefined || Number.isNaN(v)) throw new EngineError(`${name} is not available`);
     return { q: { v, d: def[1] }, displayUnit: def[2] };
@@ -1087,8 +1260,9 @@ export class EngineContext {
     const input = slug ? this.linkInputBySlug.get(slug) : undefined;
     const res = slug ? this.linkResultBySlug.get(slug) : undefined;
     if (!input && !res) throw new RefError(`Unknown link "${slug ?? ''}" in "${name}" (links: ${[...this.linkInputBySlug.keys()].join(', ') || 'none'})`);
+    if (field === 'pfd_margin' && segs.length === 3 && input) return { q: { v: this.regulatory(() => pfdMarginDb(this, input.id)), d: DIMLESS }, displayUnit: 'dB' };
     const def = field ? LINK_REFS[field] : undefined;
-    if (!def || segs.length !== 3) throw new RefError(`Unknown link field in "${name}" (fields: ${Object.keys(LINK_REFS).join(', ')})`);
+    if (!def || segs.length !== 3) throw new RefError(`Unknown link field in "${name}" (fields: ${[...Object.keys(LINK_REFS), 'pfd_margin'].join(', ')})`);
     if (!res) throw new EngineError(`Link budget "${slug}" has not been computed yet`);
     const v = def[0](res, input);
     if (!Number.isFinite(v)) throw new EngineError(`${name} is not available`);
@@ -1119,11 +1293,16 @@ const POWER_SCENARIO_KEYS = [
   'battery_capacity', 'eclipse_energy', 'period', 'eclipse_time', 'sunlit_time',
 ];
 
+/** Without consumption there is no margin or discharge to speak of. */
+const noLoads = (b: PowerBudget) => b.scenario.energyConsumedWh === 0;
+/** Values that say nothing while the loads add up to 0 and some part has none entered: unavailable, not perfect. */
+const NEEDS_LOADS = new Set(['avg_load', 'margin', 'dod', 'energy_balance', 'required_generation', 'eclipse_energy']);
+
 const POWER_REFS: Record<string, [(b: PowerBudget) => number, Dim, string, string]> = {
   avg_load: [(b) => b.scenario.avgLoadW, DIMS.power, 'W', 'Orbit-average load'],
   avg_generation: [(b) => b.scenario.avgGenerationW, DIMS.power, 'W', 'Orbit-average generation'],
-  margin: [(b) => b.scenario.marginPct / 100, DIMLESS, '%', 'Energy margin (fraction)'],
-  dod: [(b) => b.scenario.dodPct / 100, DIMLESS, '%', 'Depth of discharge (fraction)'],
+  margin: [(b) => (noLoads(b) ? NaN : b.scenario.marginPct / 100), DIMLESS, '%', 'Energy margin (fraction)'],
+  dod: [(b) => (noLoads(b) ? NaN : b.scenario.dodPct / 100), DIMLESS, '%', 'Depth of discharge (fraction)'],
   energy_balance: [(b) => b.scenario.energyBalanceWh * 3600, DIMS.energy, 'Wh', 'Energy balance per orbit'],
   sunlit_generation: [(b) => b.sunlitGenerationW, DIMS.power, 'W', 'Sunlit array output (EOL)'],
   required_generation: [(b) => b.scenario.requiredSunlitGenerationW, DIMS.power, 'W', 'Required sunlit array output'],
@@ -1176,7 +1355,7 @@ const DELTAV_REFS: Record<string, [(b: DeltaVBudget) => number | undefined, Dim,
 const DATA_REFS: Record<string, [(b: DataBudget) => number | undefined, Dim, string, string]> = {
   generated_per_day: [(b) => b.generatedBitsPerDay, DIMS.data, '', 'Data generated per day'],
   capacity_per_day: [(b) => b.downlinkCapacityBitsPerDay, DIMS.data, '', 'Downlink capacity per day'],
-  margin: [(b) => b.marginPct / 100, DIMLESS, '%', 'Data margin (fraction)'],
+  margin: [(b) => (b.generatedBitsPerDay === 0 ? undefined : b.marginPct / 100), DIMLESS, '%', 'Data margin (fraction)'],
   downlink_rate: [(b) => b.downlinkRateBps, DIMS.dataRate, '', 'Downlink data rate'],
   storage: [(b) => b.storageBits, DIMS.data, '', 'Onboard storage'],
   storage_days: [(b) => (b.daysOfStorage === undefined ? undefined : b.daysOfStorage * 86400), DIMS.time, 'd', 'Days of data the storage holds'],
@@ -1245,6 +1424,75 @@ function renderText(text: string, ctx: EngineContext, key: string): string {
   });
 }
 
+/** The value of an expression that is just a number without a unit ("30", "-5"), else null. */
+function bareNumber(src: string): number | null {
+  let n = parseExpression(src);
+  let sign = 1;
+  if (n.type === 'unary') {
+    sign = n.op === '-' ? -1 : 1;
+    n = n.arg;
+  }
+  return n.type === 'num' && n.unit === '' ? sign * n.value : null;
+}
+
+/**
+ * "power.dod <= 30" compares the fraction 0.95 with 30 and passes at 95 % DoD; "orbit.inclination <= 90" compares
+ * radians. When one side is shown in % or degrees and the other is a bare number that cannot be a fraction / radians,
+ * the check is ambiguous: report it instead of a false pass.
+ */
+function unitTrap(valueSrc: string, numberSrc: string, ctx: EngineContext): string | null {
+  const x = bareNumber(numberSrc);
+  if (x === null) return null;
+  const hint = displayHintOfExpr(valueSrc, ctx);
+  if (hint === '%' && Math.abs(x) > 1) return `"${valueSrc.trim()}" is a fraction (1 = 100 %), but "${numberSrc.trim()}" has no unit. Write "${x} %" (or "${+(x * 100).toPrecision(12)} %" if you meant the ratio ${x}).`;
+  if (hint === 'deg' && Math.abs(x) > Math.PI) return `"${valueSrc.trim()}" is an angle, but "${numberSrc.trim()}" has no unit and would be read as radians. Write "${x} deg".`;
+  return null;
+}
+
+export const nameList = (names: string[], max = 4) => (names.length > max ? `${names.slice(0, max).join(', ')} and ${names.length - max} more` : names.join(', '));
+
+/** Results that can only grow when the spacecraft gets heavier. */
+const GROWS_WITH_MASS = /^([a-z]\w*\.mass(\.(total|mev))?|orbit\.(lifetime|disposal_time|time_in_orbit)|lifetime\.(years|ballistic_coefficient))$/i;
+const ORBIT_FROM_MASS = new Set(['lifetime', 'disposal_time', 'time_in_orbit', 'casualty_risk']);
+
+/**
+ * Parts without a mass that this formula depends on, directly or through a parameter, the orbital lifetime or the Δv budget.
+ * `moreHelps`: a larger value makes the check easier. Then a value that only grows with mass is already a safe estimate.
+ */
+function massGap(src: string, ctx: EngineContext, moreHelps = false, seen = new Set<string>()): string[] {
+  let refs: string[];
+  try {
+    refs = collectRefs(parseExpression(src));
+  } catch {
+    return [];
+  }
+  const bare = refs.length === 1 && src.trim() === refs[0];
+  if (moreHelps && bare && GROWS_WITH_MASS.test(src.trim())) return [];
+  const out = new Set<string>();
+  const add = (names: string[]) => names.forEach((n) => out.add(n));
+  for (const ref of refs) {
+    if (seen.has(ref)) continue;
+    seen.add(ref);
+    const segs = ref.split('.');
+    const param = segs.length === 1 ? ctx.project.parameters?.find((p) => p.slug === ref) : undefined;
+    if (param) add(massGap(param.expr, ctx, moreHelps && bare, seen));
+    else if (segs[1] === 'mass' && segs[2] !== 'own') {
+      const comp = segs[0] === 'system' ? ctx.root : ctx.compBySlug.get(segs[0]);
+      if (comp) add(ctx.missingMass(comp));
+    } else if (segs[0] === 'deltav' && /^total/.test(segs[1])) {
+      // Δv itself depends on mass only through drag.
+      if (ctx.project.propulsion?.maneuvers.some((m) => m.kind === 'dragMakeup')) add(massGap('lifetime.ballistic_coefficient', ctx, false, seen));
+    } else if (segs[0] === 'deltav') {
+      if (ctx.root) add(ctx.missingMass(ctx.root));
+    } else if ((segs[0] === 'lifetime' && segs[1] !== 'limit') || (segs[0] === 'orbit' && ORBIT_FROM_MASS.has(segs[1]))) {
+      const own = ctx.project.lifetime?.massExpr?.trim(); // a mass typed on the lifetime page replaces the budget
+      if (own) add(massGap(own, ctx, false, seen));
+      else if (ctx.root) add(ctx.missingMass(ctx.root));
+    }
+  }
+  return [...out];
+}
+
 function evalRequirement(r: Requirement, ctx: EngineContext): { ev: RequirementEval; originError?: string } {
   const key = `req:${r.id}`;
   const renderedText = renderText(r.text, ctx, key);
@@ -1271,9 +1519,12 @@ function evalRequirement(r: Requirement, ctx: EngineContext): { ev: RequirementE
     const msg = `Cannot compare ${describeDim(L.d)} (${unitStringOf(L.d) || 'dimensionless'}) with ${describeDim(Rq.d)} (${unitStringOf(Rq.d) || 'dimensionless'})`;
     return { ev: { requirementId: r.id, status: 'error', renderedText, message: msg }, originError: msg };
   }
+  const trap = isDimless(L.d) ? (unitTrap(left, right, ctx) ?? unitTrap(right, left, ctx)) : null;
+  if (trap) return { ev: { requirementId: r.id, status: 'error', renderedText, message: trap }, originError: trap };
   const l = L.v;
   const rv = Rq.v;
-  const tol = 1e-9 * Math.max(Math.abs(l), Math.abs(rv), 1e-300);
+  // An infinite side (DoD of a 0 Wh battery) must not make the tolerance infinite, or everything passes.
+  const tol = Number.isFinite(l) && Number.isFinite(rv) ? 1e-9 * Math.max(Math.abs(l), Math.abs(rv), 1e-300) : 0;
   let pass: boolean;
   let marginPct: number | undefined;
   const rel = Math.abs(rv) > 1e-300 ? Math.abs(rv) : 0;
@@ -1312,11 +1563,17 @@ function evalRequirement(r: Requirement, ctx: EngineContext): { ev: RequirementE
     const headroom = op === '<=' || op === '<' ? rv - l : l - rv;
     if (pass && op !== '==' && headroom < warnBand) status = 'warn';
   } else if (pass && op !== '==' && marginPct !== undefined && marginPct < warnBand) status = 'warn';
+  const blank = pass ? [...new Set([...massGap(left, ctx, op === '>=' || op === '>'), ...massGap(right, ctx, op === '<=' || op === '<')])] : [];
+  if (blank.length) {
+    status = 'unchecked';
+    marginPct = undefined;
+  }
   const unit = unitStringOf(L.d);
   const lh = displayHintOfExpr(left, ctx) ?? displayHintOfExpr(right, ctx);
   const rh = rv === 0 ? lh : (displayHintOfExpr(right, ctx) ?? lh);
-  const message = `${safeFormat(L, lh)} ${op} ${safeFormat(Rq, rh)}`;
+  const message = `${safeFormat(L, lh)} ${op} ${safeFormat(Rq, rh)}${blank.length ? `, but not final: no mass entered for ${nameList(blank)}` : ''}`;
   const ev: RequirementEval = { requirementId: r.id, status, left: l, right: rv, unit, renderedText, message };
+  if (lh) ev.displayUnit = lh;
   if (marginPct !== undefined) ev.marginPct = marginPct;
   return { ev };
 }
@@ -1493,7 +1750,8 @@ export function evaluateProjectWithContext(project: Project, ext: ExternalInputs
     try {
       const ln = ctx.lifetime();
       if (ln) {
-        lifetime = ln.result;
+        const missing = massGap('orbit.lifetime', ctx);
+        lifetime = missing.length ? { ...ln.result, missingMass: missing } : ln.result;
         for (const e of ln.errors) if (!/incomplete/.test(e)) pushErr('Orbital lifetime', new EngineError(e));
       }
     } catch (e) {
@@ -1511,6 +1769,42 @@ export function evaluateProjectWithContext(project: Project, ext: ExternalInputs
     } catch (e) {
       pushErr('Delta-v budget', e);
     }
+  }
+
+  // Mission simulation (an unavailable simulation only matters to formulas that use it)
+  let sim: SimEvaluation | undefined;
+  if (ctx.ext.timeline) {
+    try {
+      sim = ctx.sim();
+    } catch (e) {
+      if (!(e instanceof DepError)) pushErr('Mission simulation', e);
+    }
+  }
+
+  // Imaging payload
+  let payload: PayloadBudget | null = null;
+  try {
+    payload = ctx.payload();
+    for (const e of payload?.errors ?? []) pushErr('Imaging payload', new EngineError(e));
+  } catch (e) {
+    pushErr('Imaging payload', e);
+  }
+
+  // Mass properties & pointing
+  const adcs: Pick<Evaluation, 'massProperties' | 'adcs'> = {};
+  try {
+    const mp = massPropsNode(ctx);
+    if (mp) {
+      adcs.massProperties = mp.result;
+      for (const e of mp.origin) pushErr('Mass properties', new EngineError(e));
+    }
+    const an = adcsNode(ctx);
+    if (an) {
+      adcs.adcs = an.result;
+      for (const e of an.origin) pushErr('Pointing', new EngineError(e));
+    }
+  } catch (e) {
+    pushErr('Mass properties', e);
   }
 
   // Requirements
@@ -1543,6 +1837,9 @@ export function evaluateProjectWithContext(project: Project, ext: ExternalInputs
   if (thermal) out.thermal = thermal;
   if (lifetime) out.lifetime = lifetime;
   if (deltaV) out.deltaV = deltaV;
+  if (sim) out.sim = sim;
+  if (payload) out.payload = payload;
+  Object.assign(out, adcs);
   out.durationMs = now() - t0;
   return { evaluation: out, ctx };
 }
@@ -1571,12 +1868,14 @@ function buildMassBudget(ctx: EngineContext, components: Record<string, Componen
   }
   const sys = ctx.project.systemMarginPct ?? 0;
   const totalWithSystemMargin = totalMev * (1 + ctx.sysMargin);
+  const missing = ctx.root ? ctx.missingMass(ctx.root) : [];
   return {
     rows,
     totalCbe,
     totalMev,
     systemMarginPct: sys,
     totalWithSystemMargin,
+    ...(missing.length ? { missing } : {}),
     effectiveMarginPct: totalCbe !== 0 ? (totalWithSystemMargin / totalCbe - 1) * 100 : 0,
   };
 }
@@ -1702,14 +2001,14 @@ function buildReferences(ctx: EngineContext, components: Record<string, Componen
     if (pn.errors.length === 0) {
       for (const [k, [get, dim, du, label]] of Object.entries(POWER_REFS)) {
         const v = get(pn.budget);
-        if (ok(v)) refs.push({ ref: `power.${k}`, label: `Power · ${label}`, si: v, unit: unitStringOf(dim), group: 'power', displayUnit: du });
+        if (ok(v) && !(NEEDS_LOADS.has(k) && noLoads(pn.budget) && !ctx.complete('power'))) refs.push({ ref: `power.${k}`, label: `Power · ${label}`, si: v, unit: unitStringOf(dim), group: 'power', displayUnit: du });
       }
       for (const pm of pn.budget.perMode) {
         const m = ctx.modeById(pm.modeId);
         if (!m) continue;
         for (const [k, [get, dim, du, label]] of Object.entries(POWER_MODE_REFS)) {
           const v = get(pm);
-          if (ok(v)) refs.push({ ref: `power.${m.slug}.${k}`, label: `Power · ${m.name} · ${label}`, si: v, unit: unitStringOf(dim), group: 'power', displayUnit: du });
+          if (ok(v) && (k === 'fraction' || pm.loadWithSystemMarginW !== 0 || ctx.complete('power', m.id))) refs.push({ ref: `power.${m.slug}.${k}`, label: `Power · ${m.name} · ${label}`, si: v, unit: unitStringOf(dim), group: 'power', displayUnit: du });
         }
       }
     }
@@ -1723,7 +2022,7 @@ function buildReferences(ctx: EngineContext, components: Record<string, Componen
     if (dn.errors.length === 0) {
       for (const [k, [get, dim, du, label]] of Object.entries(DATA_REFS)) {
         const v = get(dn.budget);
-        if (v !== undefined && ok(v)) {
+        if (v !== undefined && ok(v) && (k !== 'generated_per_day' || v !== 0 || ctx.complete('data_rate'))) {
           const r: RefInfo = { ref: `data.${k}`, label: `Data · ${label}`, si: v, unit: unitStringOf(dim), group: 'data' };
           if (du) r.displayUnit = du;
           refs.push(r);
@@ -1767,6 +2066,37 @@ function buildReferences(ctx: EngineContext, components: Record<string, Componen
     /* reported elsewhere */
   }
 
+  // sim.*
+  if (ctx.ext.timeline) {
+    try {
+      const s = ctx.sim();
+      for (const [k, d] of Object.entries(SIM_REFS)) {
+        const v = d.get(s.result, s.inputs);
+        if (v !== null && ok(v)) refs.push({ ref: `sim.${k}`, label: `Simulation · ${d.label}`, si: v, unit: unitStringOf(d.dim), group: 'sim', displayUnit: d.displayUnit });
+      }
+    } catch {
+      /* reported elsewhere */
+    }
+  }
+
+  // payload.*
+  try {
+    const b = ctx.payload();
+    for (const [k, [dim, du, label]] of Object.entries(PAYLOAD_REFS)) {
+      const v = b?.values[k];
+      if (v !== undefined && ctx.isPayloadRef(['payload', k])) refs.push({ ref: `payload.${k}`, label: `Imager · ${label}`, si: v, unit: unitStringOf(dim), group: 'payload', ...(du ? { displayUnit: du } : {}) });
+    }
+  } catch {
+    /* reported elsewhere */
+  }
+
+  // cg.* / inertia.* / adcs.*
+  try {
+    refs.push(...adcsReferences(ctx));
+  } catch {
+    /* reported elsewhere */
+  }
+
   // link.*
   for (const l of project.links ?? []) {
     const res = ctx.linkResultBySlug.get(l.slug);
@@ -1774,6 +2104,21 @@ function buildReferences(ctx: EngineContext, components: Record<string, Componen
     for (const [k, [get, dim, du, label]] of Object.entries(LINK_REFS)) {
       const v = get(res, l);
       if (ok(v)) refs.push({ ref: `link.${l.slug}.${k}`, label: `${l.name} · ${label}`, si: v, unit: unitStringOf(dim), group: 'link', displayUnit: du });
+    }
+  }
+
+  // licensing & debris values (only listed once the Licensing page is in use)
+  if (project.regulatory) {
+    const tryRef = (ref: string, label: string, group: RefInfo['group'], unit: string, displayUnit: string, get: () => number) => {
+      try {
+        refs.push({ ref, label, si: get(), unit, group, displayUnit });
+      } catch {
+        /* inputs missing: shown on the Licensing page */
+      }
+    };
+    for (const [k, r] of Object.entries(REGULATORY_ORBIT_REFS)) tryRef(`orbit.${k}`, `Orbit · ${r.label}`, 'orbit', r.time ? 's' : '', r.displayUnit, () => r.get(ctx));
+    for (const l of project.links ?? []) {
+      if (l.direction === 'downlink') tryRef(`link.${l.slug}.pfd_margin`, `${l.name} · PFD margin`, 'link', '', 'dB', () => pfdMarginDb(ctx, l.id));
     }
   }
   return refs;

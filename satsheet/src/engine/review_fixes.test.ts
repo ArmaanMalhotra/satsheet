@@ -1,8 +1,8 @@
 /** Regression tests for the independent engine review (Phase 3). */
 import { describe, expect, test } from 'vitest';
-import type { Project } from '../model/types';
+import type { ComparisonOp, Project } from '../model/types';
 import { createBlankProject, listSamples } from '../samples';
-import { compareEvaluations, computeThermal, evaluateExpression, evaluateProject } from '.';
+import { compareEvaluations, computeThermal, evaluateExpression, evaluateProject, runTradeStudy, solveMinimum } from '.';
 import { eclipseCooldownK, equilibriumTempK, radiatedPowerW } from './thermal';
 import { computePowerBudget } from './power';
 import { fakeLinks, fakeOrbit } from './__tests__/fixtures';
@@ -151,4 +151,72 @@ describe('review #9: temperature metric deltas', () => {
     expect(m.delta).toBeGreaterThan(0);
     expect(m.deltaPct).toBe(0);
   });
+});
+
+describe('results that depend on a mass nobody entered stay open', () => {
+  const build = (checks: [string, ComparisonOp, string][], full = false) => {
+    const p = createBlankProject();
+    const root = p.components[0];
+    root.values = {};
+    const kid = (id: string, mass?: string) => ({ ...structuredClone(root), id, slug: id, name: id, parentId: root.id, values: (mass ? { mass: { expr: mass } } : {}) as Record<string, { expr: string }> });
+    p.components.push(kid('bus', '4 kg'), kid('camera', full ? '1 kg' : undefined));
+    p.parameters = [{ id: 'q', slug: 'wet', name: 'wet', expr: 'system.mass.total' }] as Project['parameters'];
+    p.lifetime = { dragAreaM2: '0.03 m^2', cd: '2.2', solarActivity: 'moderate', limitYears: 25 };
+    p.propulsion = { ispS: '220 s', propellantMassExpr: '0.3 kg', maneuvers: [{ id: 'm', name: 'm', kind: 'custom', dvExpr: '10 m/s' }] };
+    p.requirements = checks.map(([left, op, right], i) => ({ id: `r${i}`, identifier: `R${i}`, title: '', text: '', status: 'draft', verification: ['auto'], check: { left, op, right } }));
+    const ext = { orbit: { ...fakeOrbit(), altitudeKm: 450, perigeeKm: 450, apogeeKm: 450 }, links: [] };
+    return { p, ext, st: Object.values(evaluateProject(p, ext).requirements).map((r) => r.status) };
+  };
+  const CASES: [string, ComparisonOp, string, 'pass' | 'unchecked'][] = [
+    ['system.mass.total', '<=', '40 kg', 'unchecked'],
+    ['40 kg', '>=', 'wet', 'unchecked'],
+    ['system.mass.total', '>=', '1 kg', 'pass'], // more mass only helps
+    ['1 kg', '<=', 'wet', 'pass'],
+    ['20 N / system.mass.total', '>=', '1 m/s^2', 'unchecked'], // thrust to mass gets worse
+    ['30 kg - system.mass.total', '>=', '1 kg', 'unchecked'],
+    ['orbit.lifetime', '<=', '90 yr', 'unchecked'],
+    ['orbit.lifetime', '>=', '0.01 yr', 'pass'],
+    ['deltav.propellant_margin', '>=', '0', 'unchecked'],
+    ['deltav.available', '>=', '20 m/s', 'unchecked'],
+    ['lifetime.limit', '<=', '30 yr', 'pass'],
+    ['deltav.total', '<=', '100 m/s', 'pass'], // a typed Δv does not depend on the mass
+  ];
+  test('each check', () => {
+    expect(build(CASES.map(([a, b, c]) => [a, b, c])).st).toEqual(CASES.map((c) => c[3]));
+    expect(new Set(build(CASES.map(([a, b, c]) => [a, b, c]), true).st)).toEqual(new Set(['pass']));
+  });
+  test('a mass typed on the lifetime page replaces the budget', () => {
+    const { p, ext } = build([['orbit.lifetime', '<=', '90 yr']]);
+    p.lifetime!.massExpr = '5 kg';
+    expect(evaluateProject(p, ext).requirements.r0.status).toBe('pass');
+  });
+  test('a trade study does not call such a point feasible, and says why', () => {
+    const { p, ext } = build([['system.mass.total', '<=', '40 kg']]);
+    const variable = { kind: 'componentValue' as const, componentId: 'bus', property: 'mass' };
+    const r = runTradeStudy(p, ext, { id: 't', name: 't', variable, range: { from: '1 kg', to: '5 kg', steps: 3 }, outputs: [] });
+    expect([r.feasibleMin, r.points.map((x) => x.open)]).toEqual([undefined, [1, 1, 1]]);
+    expect(r.warnings.join()).toMatch(/no mass is entered for camera/);
+    expect(solveMinimum(p, ext, variable, { from: '1 kg', to: '5 kg' })).toMatchObject({ feasible: false, message: expect.stringMatching(/No value can be confirmed.*camera/) });
+  });
+});
+
+test('nothing is reported as fine while no loads and no data are entered', () => {
+  const p = createBlankProject();
+  const mode = p.modes[0].slug;
+  const refs = ['power.avg_load', 'power.energy_balance', 'power.eclipse_energy', 'power.required_generation', `power.${mode}.load`, `power.${mode}.margin`, `power.${mode}.dod`, 'data.generated_per_day'];
+  for (const r of refs) expect(evaluateExpression(r, p, {}), r).toHaveProperty('error');
+  // An entered 0 is a value: a mode with everything off, or a spacecraft that makes no data.
+  p.components[0].values.power = { expr: '1 W', byMode: { [p.modes[0].id]: '0 W' } };
+  p.components[0].values.data_rate = { expr: '0 bit/s' };
+  for (const r of refs) expect(evaluateExpression(r, p, {}), r).toHaveProperty('si');
+  // One passive part at 0 W does not show that the loads are known.
+  const q = createBlankProject();
+  const kid = (id: string, values: Project['components'][number]['values']) => ({ ...structuredClone(q.components[0]), id, slug: id, name: id, parentId: q.components[0].id, values });
+  q.components[0].values = {};
+  q.components.push(kid('frame', { power: { expr: '0 W' }, data_rate: { expr: '0 bit/s' } }), kid('obc', { mass: { expr: '0.1 kg' } }));
+  for (const r of refs) expect(evaluateExpression(r, q, {}), r).toHaveProperty('error');
+  // A mode in which only the star tracker has a value, and that is 0 W.
+  q.components[2].values.power = { byMode: { [q.modes[1].id]: '1 W' } };
+  for (const r of ['load', 'margin', 'dod']) expect(evaluateExpression(`power.${mode}.${r}`, q, {}), r).toHaveProperty('error');
+  expect(evaluateExpression(`power.${q.modes[1].slug}.load`, q, {})).toHaveProperty('si');
 });

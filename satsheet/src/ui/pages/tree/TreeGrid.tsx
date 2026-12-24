@@ -5,6 +5,7 @@
  */
 import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent as RKE } from 'react';
 import type { Component, ComponentEval, Evaluation, MaturityClass, Project } from '../../../model/types';
+import { budgetProblem } from '../../../model/incomplete';
 import { ChevronRight, ChevronDown } from '../../components/icons';
 import { FormulaInput } from '../../components/FormulaInput';
 import { Tip } from '../../components/Tooltip';
@@ -227,6 +228,8 @@ export function TreeGrid({ project, evaluation, rows, cols, groups, active, setA
   }
 
   const root = evaluation?.components[rootId];
+  const incomplete = !!evaluation && (['mass', 'power', 'data'] as const).some((b) => budgetProblem(evaluation, b));
+  const totalLabel = incomplete ? 'Total (values with errors left out)' : 'Spacecraft total (CBE · MEV)';
   const totalWidth = cols.reduce((s, c) => s + c.width, 0);
 
   return (
@@ -297,7 +300,7 @@ export function TreeGrid({ project, evaluation, rows, cols, groups, active, setA
             <tr className="tg-total">
               {cols.map((c, i) => (
                 <td key={c.key} className={`${i === 0 ? 'tg-sticky' : ''} ${c.kind === 'name' || c.kind === 'maturity' ? '' : 'r num'} ${groupStart(cols, i) ? 'gs' : ''}`}>
-                  {i === 0 ? 'Spacecraft total (CBE · MEV)' : footerCell(c, root, 'cbe')}
+                  {i === 0 ? totalLabel : footerCell(c, root, 'cbe')}
                 </td>
               ))}
             </tr>

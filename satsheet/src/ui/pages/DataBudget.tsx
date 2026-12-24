@@ -3,6 +3,7 @@
  * Numbers come from evaluation.data (engine) — the UI only edits DataConfig and displays results.
  */
 import type { DataBudget } from '../../model/types';
+import { budgetProblem } from '../../model/incomplete';
 import { useDerived } from '../state/derived';
 import { useProjectStore } from '../state/store';
 import { useUi } from '../state/ui';
@@ -47,7 +48,7 @@ export function DataPage() {
         <NotReady error={evalError} what="The data budget" />
       ) : (
         <>
-          <DataKpis data={data} orbitBusy={orbitStatus === 'computing'} />
+          <DataKpis data={data} problem={budgetProblem(evaluation!, 'data')} orbitBusy={orbitStatus === 'computing'} />
 
           {data.warnings.length > 0 && (
             <div className="callout warn" style={{ marginTop: 12 }}>
@@ -215,9 +216,10 @@ export function DataPage() {
   );
 }
 
-function DataKpis({ data, orbitBusy }: { data: DataBudget; orbitBusy: boolean }) {
+function DataKpis({ data, problem, orbitBusy }: { data: DataBudget; problem: string | null; orbitBusy: boolean }) {
   const m = data.marginPct;
-  const st = !Number.isFinite(m) ? (m > 0 ? 'pass' : 'error') : m < 0 ? 'fail' : m < 20 ? 'warn' : 'pass';
+  const none = !problem && data.generatedBitsPerDay === 0;
+  const st = none ? 'none' : problem ? 'error' : !Number.isFinite(m) ? (m > 0 ? 'pass' : 'error') : m < 0 ? 'fail' : m < 20 ? 'warn' : 'pass';
   return (
     <div className="data-kpis">
       <div className={`card data-kpi margin st-${st}`}>
@@ -225,11 +227,11 @@ function DataKpis({ data, orbitBusy }: { data: DataBudget; orbitBusy: boolean })
           Data margin <InfoTip text="(capacity − generated) / generated. Positive = everything generated in a day can be downlinked." />
         </div>
         <div className="kpi-value" data-testid="data-margin">
-          {Number.isFinite(m) ? fmtPct(m, 0) : m > 0 ? '∞' : '—'}
+          {none ? '—' : Number.isFinite(m) ? fmtPct(m, 0) : m > 0 ? '∞' : '—'}
         </div>
         <div className="kpi-sub row" style={{ gap: 4 }}>
-          {st === 'fail' ? <CircleX size={12} /> : <CircleCheck size={12} />}
-          {st === 'fail' ? 'Backlog grows every day' : st === 'warn' ? 'Closes, thin margin' : st === 'error' ? 'Cannot evaluate' : 'Downlink keeps up'}
+          {none ? null : st === 'fail' || st === 'error' ? <CircleX size={12} /> : <CircleCheck size={12} />}
+          {none ? 'No data generation entered yet' : st === 'fail' ? 'Backlog grows every day' : st === 'warn' ? 'Closes, thin margin' : problem ? 'Incomplete: a value could not be read' : st === 'error' ? 'Cannot evaluate' : 'Downlink keeps up'}
         </div>
       </div>
       <Kpi label="Generated / day" value={fmtQ(data.generatedBitsPerDay, 'bit')} />

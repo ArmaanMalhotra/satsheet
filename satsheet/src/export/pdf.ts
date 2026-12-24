@@ -21,16 +21,22 @@ const LIGHT: [number, number, number] = [221, 227, 234];
 export const PDF_SECTION_ORDER = [
   'summary',
   'requirements',
+  'closeout',
+  'launch',
   'mass',
+  'massprops',
   'power_modes',
   'power_balance',
   'data',
+  'simulation',
+  'payload',
   'thermal',
   'orbit',
   'passes',
   'targets',
   'lifetime',
   'deltav',
+  'pointing',
   'links',
   'trades',
   'changes',
@@ -40,7 +46,7 @@ export const PDF_SECTION_ORDER = [
 ];
 
 /** Sections that start on a new page. */
-export const NEW_PAGE_SECTIONS = new Set(['summary', 'requirements', 'mass', 'power_modes', 'thermal', 'orbit', 'lifetime', 'links', 'trades', 'changes', 'provenance', 'verification']);
+export const NEW_PAGE_SECTIONS = new Set(['summary', 'requirements', 'launch', 'simulation', 'mass', 'massprops', 'pointing', 'power_modes', 'payload', 'thermal', 'orbit', 'lifetime', 'links', 'trades', 'changes', 'provenance', 'verification']);
 
 /** Sections numbered as appendices (letters) rather than chapters. */
 export const APPENDIX_SECTIONS = new Set(['verification']);
@@ -76,6 +82,8 @@ export function tableToAutoTable(table: Table): { head: any[][]; body: any[][]; 
   table.columns.forEach((c, i) => {
     columnStyles[i] = { halign: c.align ?? 'left' };
   });
+  // A long value (a vector, a source note) otherwise squeezes the label column to one word per line.
+  if (table.compact && columnStyles[0]) columnStyles[0].cellWidth = 58;
   const truncatedNote =
     limit !== undefined && table.rows.length > limit
       ? `First ${limit} of ${table.rows.length} rows shown; the spreadsheet export contains all rows.`
@@ -329,6 +337,7 @@ function drawHeadersAndFooters(doc: Doc, model: ReportModel): void {
 export const PDF_TITLES: Record<string, string> = {
   summary: 'Executive summary',
   requirements: 'Requirements compliance matrix',
+  closeout: 'Verification close-out',
   mass: 'Mass budget',
   power_modes: 'Power budget by operating mode',
   power_balance: 'Orbit-average power and energy balance',
@@ -380,7 +389,7 @@ function drawToc(doc: Doc, tocPage: number, toc: TocEntry[]): void {
     doc,
     'Status colours used throughout: green = PASS (requirement met / margin above guideline), amber = WARN (met, but inside the warning band), ' +
       'red = FAIL, grey = ERROR or UNCHECKED (no machine-checkable criterion or an evaluation error). ' +
-      'Masses in kg, powers in W, energies in Wh, data in Mbit, link terms in dB. Times are UTC.',
+      'Masses in kg, powers in W, energies in Wh, data in Mbit or Gbit, link terms in dB. Times are UTC.',
     y,
     8.5,
     GREY,
@@ -484,13 +493,13 @@ export async function renderPdf(ctx: ReportContext): Promise<ArrayBuffer> {
 /* Standalone design change report                                     */
 /* ------------------------------------------------------------------ */
 
-function drawComparisonHeader(doc: Doc, model: ReportModel): number {
+function drawComparisonHeader(doc: Doc, model: ReportModel, kicker = 'DESIGN CHANGE REPORT'): number {
   doc.setFillColor(...NAVY);
   doc.rect(0, 0, PAGE_W, 62, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
-  doc.text(pdfSafe(`${GENERATOR.toUpperCase()} · DESIGN CHANGE REPORT`), MARGIN, 16);
+  doc.text(pdfSafe(`${GENERATOR.toUpperCase()} · ${kicker}`), MARGIN, 16);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(20);
   const name = doc.splitTextToSize(pdfSafe(model.projectName), CONTENT_W).slice(0, 2);
@@ -537,5 +546,20 @@ export async function buildComparisonPdfDocument(ctx: ReportContext): Promise<Do
 
 export async function renderComparisonPdf(ctx: ReportContext): Promise<ArrayBuffer> {
   const doc = await buildComparisonPdfDocument(ctx);
+  return doc.output('arraybuffer') as ArrayBuffer;
+}
+
+/** Any stand-alone report model (e.g. the licensing annex) as a PDF: header, KPI boxes, then its sections in order. */
+export async function renderModelPdf(model: ReportModel, kicker: string): Promise<ArrayBuffer> {
+  const [{ jsPDF }, autoTableMod] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
+  const autoTable = (autoTableMod as any).autoTable ?? (autoTableMod as any).default;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
+  doc.setProperties({ title: `${model.projectName} - ${model.title}`, subject: model.title, creator: GENERATOR, author: GENERATOR });
+  let y = drawKpiBoxes(doc, model.kpis, drawComparisonHeader(doc, model, kicker));
+  model.sections.forEach((section, i) => {
+    y = sectionHeading(doc, `${i + 1}  ${section.title}`, ensureSpace(doc, y + 2, 50));
+    y = drawSectionBody(doc, autoTable, section, y);
+  });
+  drawHeadersAndFooters(doc, model);
   return doc.output('arraybuffer') as ArrayBuffer;
 }

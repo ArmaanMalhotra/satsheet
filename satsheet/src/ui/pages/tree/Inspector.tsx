@@ -1,6 +1,6 @@
 /** Right-hand inspector for the selected component. */
 import { useEffect, useMemo, useState } from 'react';
-import { dependenciesOf, dependentsOf, type DependencyInfo } from '../../../engine';
+import { isUnitAtom, dependenciesOf, dependentsOf, type DependencyInfo } from '../../../engine';
 import { useUi } from '../../state/ui';
 import { StatusPill } from '../../components/StatusPill';
 import type { Component, MaturityClass, PropertyDef } from '../../../model/types';
@@ -215,7 +215,7 @@ function SlugField({ c }: { c: Component }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => setDraft(c.slug), [c.slug]);
   const taken = takenSlugs(project, c.id);
-  const err = draft === c.slug ? null : !SLUG_RE.test(draft) ? 'Use lowercase letters, digits and _ (start with a letter)' : taken.has(draft) ? 'Already used' : null;
+  const err = draft === c.slug ? null : !SLUG_RE.test(draft) ? 'Use lowercase letters, digits and _ (start with a letter)' : taken.has(draft) ? 'Already used' : isUnitAtom(draft) ? 'This is a unit, so formulas would be ambiguous' : null;
   return (
     <div className="insp-slug">
       <div className="field-label">
@@ -418,7 +418,7 @@ function DepsSection({ c }: { c: Component }) {
                   : d.componentId
                     ? () => select(d.componentId!)
                     : d.kind === 'budget'
-                      ? () => go(d.ref.startsWith('data') ? 'data' : d.ref.startsWith('thermal') ? 'thermal' : d.ref.startsWith('lifetime') || d.ref.startsWith('deltav') ? 'propulsion' : 'power')
+                      ? () => go(d.ref.startsWith('data') ? 'data' : d.ref.startsWith('sim') ? 'sim' : d.ref.startsWith('thermal') ? 'thermal' : d.ref.startsWith('lifetime') || d.ref.startsWith('deltav') ? 'propulsion' : /^(massprops|adcs)/.test(d.ref) ? 'massprops' : 'power')
                       : d.kind === 'link'
                         ? () => go('links')
                         : undefined;

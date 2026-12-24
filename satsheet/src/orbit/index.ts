@@ -8,6 +8,7 @@ import { validateOrbitSpecImpl } from './validate';
 import { fetchCelestrakOmmImpl, type FetchOmmOptions } from './celestrak';
 import { runOrbitGoldenCasesImpl } from './golden';
 import { runMissionGoldenCasesImpl } from './missions';
+import { R_EARTH_KM } from './constants';
 
 export type { ComputeOrbitOptions } from './compute';
 export type { FetchOmmOptions } from './celestrak';
@@ -45,6 +46,7 @@ export function summarizeOrbit(r: OrbitResults): OrbitSummary {
   return {
     periodMin: r.periodMin,
     altitudeKm: r.meanAltitudeKm,
+    eccentricity: Math.max(0, (r.apogeeAltitudeKm - r.perigeeAltitudeKm) / (r.apogeeAltitudeKm + r.perigeeAltitudeKm + 2 * R_EARTH_KM)),
     inclinationDeg: r.inclinationDeg,
     eclipseFractionMax: r.envelope.eclipseFractionMax,
     eclipseFractionMean: r.envelope.eclipseFractionMean,
@@ -54,9 +56,11 @@ export function summarizeOrbit(r: OrbitResults): OrbitSummary {
     betaMaxDeg: r.envelope.betaMaxDeg,
     noEclipseDays: r.envelope.noEclipseDays,
     contactMinPerDay: r.contactMinPerDay,
+    ...(r.longestEclipseContactMin !== undefined ? { longestEclipseContactMin: r.longestEclipseContactMin } : {}),
     passesPerDay: r.passesPerDay,
     maxGapHours: r.maxGapHours,
     model: r.model,
+    ...(r.targets?.length ? { targetAccessesPerDay: r.targets.reduce((n, t) => n + t.accessesPerDay, 0) } : {}),
   };
 }
 

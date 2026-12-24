@@ -6,9 +6,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Mode, ModeDuty, PowerBudget, PowerConfig, Project } from '../../model/types';
 import { RESERVED_SLUGS } from '../../engine';
+import { budgetProblem } from '../../model/incomplete';
 import { useDerived } from '../state/derived';
 import { useProjectStore } from '../state/store';
 import { useUi } from '../state/ui';
+import { batteryLinked, batteryParts, countedBatteries, linkExistingBattery } from '../../model/batteryLink';
 import { renameModeReferences, SLUG_RE } from '../state/mutations';
 import { uid } from '../lib/ids';
 import { fmtFixed, fmtFrac, fmtNum, fmtPct, fmtQ, fmtSigned } from '../lib/format';
@@ -94,7 +96,7 @@ export function ModesPowerPage() {
         <NotReady error={evalError} what="Power budget" />
       ) : (
         <>
-          <ScenarioKpis pb={pb} />
+          <ScenarioKpis pb={pb} problem={budgetProblem(evaluation!, 'power')} />
           {pb.warnings.length > 0 && (
             <div className="mp-warnings">
               {pb.warnings.map((w, i) => (
@@ -161,11 +163,12 @@ export function ModesPowerPage() {
 /* KPIs                                                                */
 /* ------------------------------------------------------------------ */
 
-function ScenarioKpis({ pb }: { pb: PowerBudget }) {
+function ScenarioKpis({ pb, problem }: { pb: PowerBudget; problem: string | null }) {
   const s = pb.scenario;
-  const dodOk = s.dodPct <= pb.battery.maxDodPct;
-  const arrayOk = s.requiredSunlitGenerationW <= pb.sunlitGenerationW;
-  const marginState = !s.positive ? 'fail' : s.marginPct < 10 ? 'warn' : 'pass';
+  const dodOk = !problem && s.dodPct <= pb.battery.maxDodPct;
+  const arrayOk = !problem && s.requiredSunlitGenerationW <= pb.sunlitGenerationW;
+  const noLoad = !problem && s.energyConsumedWh === 0;
+  const marginState = problem || !s.positive ? 'fail' : s.marginPct < 10 ? 'warn' : 'pass';
   return (
     <div className="mp-kpis">
       <div className="card card-pad">
@@ -195,17 +198,17 @@ function ScenarioKpis({ pb }: { pb: PowerBudget }) {
         </div>
         <div className="kpi-sub">Per orbit · {fmtNum(s.energyGeneratedWh)} Wh generated</div>
       </div>
-      <div className={`card card-pad mp-kpi-${marginState}`}>
+      <div className={`card card-pad ${noLoad ? '' : `mp-kpi-${marginState}`}`}>
         <div className="kpi-label">
           Power margin
           <InfoTip text="Energy balance ÷ energy required per orbit. Green ≥ 10 %, amber 0–10 %, red if power-negative." />
         </div>
-        <div className={`kpi-value txt-${marginState}`} data-testid="power-scenario-margin">
-          {fmtSigned(s.marginPct, 1)}
-          <span className="unit">%</span>
+        <div className={`kpi-value ${noLoad ? '' : `txt-${marginState}`}`} data-testid="power-scenario-margin">
+          {noLoad ? '—' : fmtSigned(s.marginPct, 1)}
+          {!noLoad && <span className="unit">%</span>}
         </div>
         <div className="kpi-sub">
-          <StateBadge state={marginState} text={s.positive ? 'Power-positive' : 'Power-negative'} />
+          {noLoad ? 'No loads entered yet' : <StateBadge state={marginState} text={problem ? 'Incomplete' : s.positive ? 'Power-positive' : 'Power-negative'} />}
         </div>
       </div>
       <div className={`card card-pad mp-kpi-${dodOk ? 'pass' : 'fail'}`}>
@@ -236,7 +239,7 @@ function ScenarioKpis({ pb }: { pb: PowerBudget }) {
         </div>
         <div className="kpi-sub">
           vs {fmtQ(pb.sunlitGenerationW, 'W', 'W')} available{' '}
-          <StateBadge state={arrayOk ? 'pass' : 'fail'} text={arrayOk ? 'OK' : 'Short'} />
+          <StateBadge state={arrayOk ? 'pass' : 'fail'} text={problem ? 'Incomplete' : arrayOk ? 'OK' : 'Short'} />
         </div>
       </div>
     </div>
@@ -520,6 +523,28 @@ function PField({ label, hint, children }: { label: string; hint?: string; child
   );
 }
 
+/** Says which parts the capacity comes from, or offers to take it from the battery in the parts tree. */
+function BatterySource() {
+  const project = useProjectStore((s) => s.project);
+  if (batteryLinked(project)) {
+    const counted = countedBatteries(project);
+    const missing = batteryParts(project).filter((c) => !counted.includes(c));
+    return (
+      <div className="muted small" data-testid="battery-source">
+        {counted.length ? `From the parts tree: ${counted.map((c) => `${c.name}${c.quantity > 1 ? ` × ${c.quantity}` : ''}`).join(', ')}.` : 'No part in the tree has a battery capacity yet.'}
+        {missing.length > 0 && ` Not counted, no capacity entered: ${missing.map((c) => c.name).join(', ')}.`}
+      </div>
+    );
+  }
+  const parts = batteryParts(project);
+  if (parts.length !== 1) return null;
+  return (
+    <button className="btn btn-sm" data-testid="battery-link" onClick={() => useProjectStore.getState().update((p) => void linkExistingBattery(p))}>
+      Take capacity from “{parts[0].name}”
+    </button>
+  );
+}
+
 function PowerConfigCard({ pb }: { pb: PowerBudget | null }) {
   const power = useProjectStore((s) => s.project.power);
   const panels = power.panels ?? DEFAULT_PANELS;
@@ -579,7 +604,7 @@ function PowerConfigCard({ pb }: { pb: PowerBudget | null }) {
           </PField>
         ) : (
           <>
-            {panelField('areaM2', 'Cell area', 'm^2', 'Total active solar-cell area.')}
+            {panelField('areaM2', 'Panel area', 'm^2', 'Total panel area, gaps included. The packing factor takes off the part without cells; if you enter bare cell area, set packing to 1.')}
             {panelField('cellEfficiency', 'Cell efficiency', undefined, 'Beginning-of-life cell efficiency, e.g. 29.5 % for triple-junction GaAs.')}
             {panelField('packingFactor', 'Packing factor', undefined, 'Fraction of panel area covered by cells.')}
             {panelField('avgCosineFactor', 'Avg. cosine factor', undefined, 'Orbit-average projection of the array toward the Sun for your attitude mode (sun-pointing ≈ 0.9, body-mounted tumbling ≈ 0.25–0.35).')}
@@ -601,6 +626,7 @@ function PowerConfigCard({ pb }: { pb: PowerBudget | null }) {
         <PField label="Capacity" hint="Usable energy at beginning of life.">
           <FormulaInput value={power.batteryCapacityWh} displayUnit="Wh" ariaLabel="Battery capacity" onCommit={(v) => setPower((pw) => void (pw.batteryCapacityWh = v))} />
         </PField>
+        <BatterySource />
         <PField label="Max DoD" hint="Largest per-orbit discharge you accept for cycle life (LEO Li-ion: typically 20–30 %).">
           <FormulaInput value={power.maxDodPct} ariaLabel="Max depth of discharge" onCommit={(v) => setPower((pw) => void (pw.maxDodPct = v))} />
         </PField>

@@ -169,7 +169,7 @@ describe('warnings', () => {
     expect(computeOrbit(tle('2026-12-26T14:00:00Z'), []).warnings.join(' ')).toMatch(/budget-grade only \(> 3 days\)/);
     expect(computeOrbit(tle('2027-01-05T14:00:00Z'), []).warnings.join(' ')).toMatch(/unreliable \(> 10 days\)/);
   });
-  it('eccentric orbit warns that the envelope uses the mean altitude', () => {
+  it('eccentric orbit warns that eclipse, range and drag vary around the orbit', () => {
     const w = computeOrbit(elem(1200, 63.4, 30, { durationDays: 0.3, missionDays: 5 }, 0.05), []).warnings.join(' ');
     expect(w).toMatch(/Eccentric orbit/);
   });

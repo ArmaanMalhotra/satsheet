@@ -37,6 +37,8 @@ export interface BaselineOptions {
   /** ISO timestamp; the engine never reads the clock. Default: project.updatedAt. */
   createdAt?: string;
   id?: string;
+  /** Event times of the orbit analysis, so sim.* values of the baseline can be compared later. */
+  timeline?: Baseline['timeline'];
 }
 
 /** Freeze the current project as a baseline (e.g. "PDR"). Does not modify the project. */
@@ -52,6 +54,7 @@ export function createBaseline(project: Project, name: string, note?: string, or
   const b: Baseline = { id, name: name || 'Baseline', createdAt: opts.createdAt ?? project.updatedAt, snapshot: snapshotProject(project) };
   if (note) b.note = note;
   if (orbitSummary !== undefined) b.orbitSummary = orbitSummary ? clone(orbitSummary) : null;
+  if (opts.timeline) b.timeline = clone(opts.timeline);
   return b;
 }
 
@@ -96,6 +99,22 @@ function withUnit(v: unknown, unit: string): unknown {
   return unit ? `${show(v)}${unit === '°' ? '°' : ' ' + unit}` : v;
 }
 
+const xyz = (v: { x?: string; y?: string; z?: string } | undefined) => (v && (v.x || v.y || v.z) ? [v.x, v.y, v.z].map((s) => s || '?').join(' × ') : undefined);
+const at = (v: { x?: string; y?: string; z?: string } | undefined) => (v && (v.x || v.y || v.z) ? `(${[v.x, v.y, v.z].map((s) => s || '?').join(', ')})` : undefined);
+
+function diffLayout(out: FieldChange[], nm: string, a: Component['layout'], b: Component['layout']) {
+  if (same(a, b)) return;
+  change(out, 'layout.scope', `${nm} · placed as assembly`, a?.scope === 'assembly', b?.scope === 'assembly');
+  change(out, 'layout.arrangement', `${nm} · units placed`, a?.arrangement === 'together' ? 'together' : 'one by one', b?.arrangement === 'together' ? 'together' : 'one by one');
+  for (const [state, suffix, x, y] of [['', '', a, b], ['deployed.', ' (deployed)', a?.deployed, b?.deployed]] as const) {
+    change(out, `layout.${state}shape`, `${nm} · shape${suffix}`, x?.shape, y?.shape);
+    change(out, `layout.${state}size`, `${nm} · size${suffix}`, xyz(x?.size), xyz(y?.size));
+    for (const k of ['xx', 'yy', 'zz', 'xy', 'xz', 'yz'] as const) change(out, `layout.${state}inertia.${k}`, `${nm} · I${k}${suffix}`, x?.inertia?.[k], y?.inertia?.[k]);
+    const n = Math.max(x?.placements?.length ?? 0, y?.placements?.length ?? 0);
+    for (let i = 0; i < n; i++) change(out, `layout.${state}placements.${i}`, `${nm} · position${n > 1 ? ` #${i + 1}` : ''}${suffix}`, at(x?.placements?.[i]), at(y?.placements?.[i]));
+  }
+}
+
 function diffComponent(a: Component, b: Component, pa: Project, pb: Project): FieldChange[] {
   const out: FieldChange[] = [];
   const nm = b.name || a.name;
@@ -112,6 +131,7 @@ function diffComponent(a: Component, b: Component, pa: Project, pb: Project): Fi
   change(out, 'catalogId', `${nm} · catalogue item`, a.catalogId, b.catalogId);
   change(out, 'thermal.opMinC', `${nm} · min operating temperature`, withUnit(a.thermal?.opMinC, '°C'), withUnit(b.thermal?.opMinC, '°C'));
   change(out, 'thermal.opMaxC', `${nm} · max operating temperature`, withUnit(a.thermal?.opMaxC, '°C'), withUnit(b.thermal?.opMaxC, '°C'));
+  diffLayout(out, nm, a.layout, b.layout);
   const modeName = (id: string) => pb.modes.find((m) => m.id === id)?.name ?? pa.modes.find((m) => m.id === id)?.name ?? id;
   const keys = new Set([...Object.keys(a.values ?? {}), ...Object.keys(b.values ?? {})]);
   for (const k of keys) {
@@ -186,7 +206,7 @@ export function diffProjects(a: Project, b: Project): ProjectDiff {
   diffById(a.modes, b.modes, (m) => m.name, (x, y, out, n) => {
     change(out, `modes.${y.id}.name`, `Mode ${x.name} · name`, x.name, y.name);
     change(out, `modes.${y.id}.slug`, `Mode ${n} · identifier`, x.slug, y.slug);
-    const duty = (m: typeof x) => (m.duty ? `${m.duty.kind}${m.duty.value !== undefined ? ' ' + m.duty.value : ''}` : '—');
+    const duty = (m: typeof x) => (m.duty ? `${m.duty.kind}${m.duty.value !== undefined ? ' ' + m.duty.value : ''}${m.duty.duringTargets ? ' (simulated during target access)' : ''}` : '—');
     change(out, `modes.${y.id}.duty`, `Mode ${n} · duty`, duty(x), duty(y));
     change(out, `modes.${y.id}.description`, `Mode ${n} · description`, x.description, y.description);
   }, 'Mode', d.modes);
@@ -201,6 +221,7 @@ export function diffProjects(a: Project, b: Project): ProjectDiff {
     change(d.orbit, `orbit.elements.${k}`, label, withUnit((ea as Record<string, unknown> | undefined)?.[k], unit), withUnit((eb as Record<string, unknown> | undefined)?.[k], unit));
   }
   change(d.orbit, 'orbit.tle', 'Orbit TLE', oa?.tle ? `${oa.tle.line1} / ${oa.tle.line2}` : undefined, ob?.tle ? `${ob.tle.line1} / ${ob.tle.line2}` : undefined);
+  for (const k of new Set([...Object.keys(oa?.omm ?? {}), ...Object.keys(ob?.omm ?? {})])) change(d.orbit, `orbit.omm.${k}`, `Orbit data ${k}`, (oa?.omm as Record<string, unknown> | undefined)?.[k], (ob?.omm as Record<string, unknown> | undefined)?.[k]);
   change(d.orbit, 'orbit.noradId', 'NORAD id', oa?.noradId, ob?.noradId);
   for (const k of ['startUtc', 'durationDays', 'missionDays', 'shadowModel'] as const) {
     change(d.orbit, `orbit.analysis.${k}`, `Orbit analysis ${k}`, oa?.analysis?.[k], ob?.analysis?.[k]);
@@ -217,6 +238,11 @@ export function diffProjects(a: Project, b: Project): ProjectDiff {
     const chk = (r: typeof x) => (r.check ? `${r.check.left} ${r.check.op} ${r.check.right}` : undefined);
     change(out, `requirements.${y.id}.check`, `${n} · check`, chk(x), chk(y));
     change(out, `requirements.${y.id}.identifier`, `${x.identifier} · identifier`, x.identifier, y.identifier);
+    change(out, `requirements.${y.id}.verification`, `${n} · methods`, x.verification.join(', '), y.verification.join(', '));
+    const recs = (r: typeof x) => (r.records ?? []).map((q) => [q.method, q.result, q.measured, q.evidence, q.date].filter(Boolean).join(' ')).join('; ');
+    change(out, `requirements.${y.id}.records`, `${n} · results`, recs(x), recs(y));
+    change(out, `requirements.${y.id}.waiver`, `${n} · waiver`, x.waiver && `${x.waiver.reference}, ${x.waiver.approvedBy}`, y.waiver && `${y.waiver.reference}, ${y.waiver.approvedBy}`);
+    change(out, `requirements.${y.id}.source`, `${n} · source`, x.source && [x.source.document, x.source.clause].filter(Boolean).join(', '), y.source && [y.source.document, y.source.clause].filter(Boolean).join(', '));
   }, 'Requirement', d.requirements);
 
   // Other settings
@@ -245,7 +271,12 @@ export function diffProjects(a: Project, b: Project): ProjectDiff {
   flat('data', 'Data ·', a.data as unknown as Record<string, unknown>, b.data as unknown as Record<string, unknown>);
   flat('thermal', 'Thermal ·', a.thermal as unknown as Record<string, unknown>, b.thermal as unknown as Record<string, unknown>);
   flat('lifetime', 'Lifetime ·', a.lifetime as unknown as Record<string, unknown>, b.lifetime as unknown as Record<string, unknown>);
+  flat('payload', 'Imaging payload ·', a.payload as unknown as Record<string, unknown>, b.payload as unknown as Record<string, unknown>);
   flat('propulsion', 'Propulsion ·', a.propulsion as unknown as Record<string, unknown>, b.propulsion as unknown as Record<string, unknown>);
+  flat('adcs', 'Mass & pointing ·', a.adcs as unknown as Record<string, unknown>, b.adcs as unknown as Record<string, unknown>);
+  flat('regulatory', 'Licensing ·', a.regulatory as unknown as Record<string, unknown>, b.regulatory as unknown as Record<string, unknown>);
+  flat('launch', 'Launch ·', a.launch as unknown as Record<string, unknown>, b.launch as unknown as Record<string, unknown>);
+  flat('constellation', 'Constellation ·', a.constellation as unknown as Record<string, unknown>, b.constellation as unknown as Record<string, unknown>);
   return d;
 }
 
@@ -280,12 +311,23 @@ const KEY_METRIC_REFS = [
   'data.margin',
   'data.generated_per_day',
   'data.capacity_per_day',
+  'sim.min_soc',
+  'sim.data_latency_max',
   'thermal.hot_case',
   'thermal.cold_case',
   'thermal.heater_required',
   'orbit.lifetime',
   'deltav.total_with_margin',
   'deltav.propellant_margin',
+  'payload.gsd',
+  'payload.swath',
+  'payload.rate',
+  'cg.offset',
+  'cg.mass_without_position',
+  'inertia.max',
+  'adcs.wheel_momentum_margin',
+  'adcs.torquer_dipole_margin',
+  'adcs.pointing_error',
 ];
 
 const REL_TOL = 1e-9;

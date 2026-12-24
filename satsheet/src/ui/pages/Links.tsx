@@ -4,7 +4,8 @@
  */
 import { useEffect, useState, type ReactNode } from 'react';
 import type { LinkBudgetInput, LinkLineItem, LinkResult, Project } from '../../model/types';
-import { defaultLink, linkMarginStatus } from '../../link';
+import { linkMarginStatus } from '../../link';
+import { LINK_PRESETS } from '../../link/presets';
 import { useDerived } from '../state/derived';
 import { useProjectStore } from '../state/store';
 import { useUi } from '../state/ui';
@@ -12,8 +13,9 @@ import { uid } from '../lib/ids';
 import { fmtFixed, fmtNum, fmtSigned } from '../lib/format';
 import { confirmDialog } from '../components/Dialogs';
 import { EmptyState } from '../components/EmptyState';
+import { MenuButton, MenuItem } from '../components/Menu';
 import { InfoTip } from '../components/Tooltip';
-import { Plus, Copy, Trash2, Radio, AlertTriangle, CircleCheck, CircleAlert, CircleX, ArrowDown, ArrowUp } from '../components/icons';
+import { Plus, ChevronDown, Copy, Trash2, Radio, AlertTriangle, CircleCheck, CircleAlert, CircleX, ArrowDown, ArrowUp } from '../components/icons';
 import './Links.css';
 
 type Status = 'pass' | 'warn' | 'fail' | 'error';
@@ -71,6 +73,7 @@ function renameLinkRefs(p: Project, from: string, to: string) {
     }
   }
   if (p.data.downlinkRateExpr) p.data.downlinkRateExpr = fix(p.data.downlinkRateExpr);
+  for (const t of p.tradeStudies ?? []) t.outputs = t.outputs.map(fix);
 }
 
 function updateLink(id: string, fn: (l: LinkBudgetInput) => void, key?: string) {
@@ -95,18 +98,9 @@ export function LinksPage() {
 
   const resultFor = (id: string) => links.find((r) => r.linkId === id);
 
-  function addLink() {
+  function addLink(preset = LINK_PRESETS[0]) {
     const id = uid('l');
-    useProjectStore.getState().update((p) => {
-      const slug = uniqueLinkSlug(p.links.length ? 'downlink' : 'uhf_downlink', p);
-      let l: LinkBudgetInput;
-      try {
-        l = defaultLink(id, slug);
-      } catch {
-        return;
-      }
-      p.links.push(l);
-    });
+    useProjectStore.getState().update((p) => void p.links.push({ ...preset.link, id, slug: uniqueLinkSlug(preset.link.slug, p) }));
     selectLink(id);
   }
 
@@ -155,9 +149,25 @@ export function LinksPage() {
           </div>
         </div>
         <span className="spacer" />
-        <button className="btn btn-primary" onClick={addLink} data-testid="add-link">
-          <Plus size={14} /> Add link
-        </button>
+        <MenuButton
+          align="right"
+          className="btn btn-primary"
+          testId="add-link"
+          label={
+            <>
+              <Plus size={14} /> Add link <ChevronDown size={13} />
+            </>
+          }
+        >
+          {(close) =>
+            LINK_PRESETS.map((x) => (
+              <MenuItem key={x.key} onClick={() => (close(), addLink(x))} testId={`add-link-${x.key}`}>
+                <div>{x.label}</div>
+                <div className="muted small">{x.hint}</div>
+              </MenuItem>
+            ))
+          }
+        </MenuButton>
       </div>
 
       {project.links.length === 0 ? (
@@ -166,7 +176,7 @@ export function LinksPage() {
             icon={<Radio size={20} />}
             title="No links yet"
             action={
-              <button className="btn btn-primary" onClick={addLink}>
+              <button className="btn btn-primary" onClick={() => addLink()}>
                 <Plus size={14} /> Add a UHF downlink to start from
               </button>
             }

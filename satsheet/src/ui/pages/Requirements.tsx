@@ -17,6 +17,7 @@ import { Drawer, confirmDialog } from '../components/Dialogs';
 import { EmptyState } from '../components/EmptyState';
 import { InfoTip } from '../components/Tooltip';
 import { ListChecks, Plus, Search, Copy, Trash2, X, Target } from '../components/icons';
+import { CloseoutFields, CloseoutView, ImportRequirementsButton } from './Closeout';
 import './Requirements.css';
 
 type Filter = 'all' | CheckStatus;
@@ -24,7 +25,7 @@ const STATUSES: CheckStatus[] = ['pass', 'warn', 'fail', 'error', 'unchecked'];
 const STATUS_LABEL: Record<Filter, string> = { all: 'All', pass: 'Pass', warn: 'Warn', fail: 'Fail', error: 'Error', unchecked: 'Unchecked' };
 const OPS: ComparisonOp[] = ['<=', '<', '>=', '>', '=='];
 const OP_LABEL: Record<ComparisonOp, string> = { '<=': '≤', '<': '<', '>=': '≥', '>': '>', '==': '=' };
-const VERIFS: Requirement['verification'] = ['analysis', 'test', 'inspection', 'review', 'auto'];
+const VERIFS: Requirement['verification'] = ['analysis', 'test', 'demonstration', 'inspection', 'review', 'auto'];
 const REVIEW: { id: Requirement['status']; label: string }[] = [
   { id: 'draft', label: 'Draft' },
   { id: 'in-review', label: 'In review' },
@@ -94,6 +95,7 @@ export function RequirementsPage() {
   const setFilter = useUi((s) => s.setRequirementFilter);
   const [query, setQuery] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
+  const [view, setView] = useState<'checks' | 'closeout'>('checks');
   const reqs = project.requirements;
   const units = useDisplayUnits(reqs);
 
@@ -132,11 +134,22 @@ export function RequirementsPage() {
           </div>
         </div>
         <span className="spacer" />
+        <div className="row req-actions">
+        <div className="btn-group">
+          <button className={`btn ${view === 'checks' ? 'on' : ''}`} aria-pressed={view === 'checks'} onClick={() => setView('checks')}>Live checks</button>
+          <button className={`btn ${view === 'closeout' ? 'on' : ''}`} aria-pressed={view === 'closeout'} onClick={() => setView('closeout')} data-testid="view-closeout">Verification</button>
+        </div>
+        <ImportRequirementsButton />
         <button className="btn btn-primary" onClick={addRequirement} data-testid="add-requirement">
           <Plus size={14} /> Add requirement
         </button>
+        </div>
       </div>
 
+      {view === 'closeout' && reqs.length > 0 ? (
+        <CloseoutView onOpen={setOpenId} />
+      ) : (
+        <>
       <div className="req-summary">
         <div className="req-health card">
           <div className="kpi-label">Compliance</div>
@@ -234,6 +247,8 @@ export function RequirementsPage() {
           </table>
         </div>
       )}
+        </>
+      )}
 
       {open && <RequirementDrawer key={open.id} req={open} onClose={() => setOpenId(null)} onOpen={setOpenId} />}
     </div>
@@ -327,7 +342,8 @@ function RequirementDrawer({ req, onClose, onOpen }: { req: Requirement; onClose
       const src = p.requirements.find((r) => r.id === req.id);
       if (!src) return;
       const idx = p.requirements.indexOf(src);
-      p.requirements.splice(idx + 1, 0, { ...structuredClone(src), id, identifier: nextIdentifier(p.requirements), title: `${src.title} (copy)`, status: 'draft' });
+      const { records: _records, waiver: _waiver, ...rest } = structuredClone(src); // proof belongs to the original
+      p.requirements.splice(idx + 1, 0, { ...rest, id, identifier: nextIdentifier(p.requirements), title: `${src.title} (copy)`, status: 'draft' });
     });
     onOpen(id);
   }
@@ -389,7 +405,7 @@ function RequirementDrawer({ req, onClose, onOpen }: { req: Requirement; onClose
 
       <div className="field">
         <span className="field-label">Rationale</span>
-        <textarea className="textarea" rows={2} value={req.rationale ?? ''} placeholder="Why this requirement exists (source, standard, launch provider…)" onChange={(e) => setReq((r) => void (r.rationale = e.target.value || undefined), 'rationale')} />
+        <textarea className="textarea" rows={2} value={req.rationale ?? ''} placeholder="Why this requirement exists" onChange={(e) => setReq((r) => void (r.rationale = e.target.value || undefined), 'rationale')} />
       </div>
 
       <div className="req-form-grid">
@@ -425,6 +441,7 @@ function RequirementDrawer({ req, onClose, onOpen }: { req: Requirement; onClose
       </div>
 
       <CheckBuilder req={req} ev={ev} leftDraft={leftDraft} rightDraft={rightDraft} setLeftDraft={setLeftDraft} setRightDraft={setRightDraft} setReq={setReq} />
+      <CloseoutFields req={req} setReq={setReq} />
     </Drawer>
   );
 }

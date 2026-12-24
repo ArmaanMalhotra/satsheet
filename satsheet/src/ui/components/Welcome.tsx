@@ -47,8 +47,11 @@ export function WelcomePanel() {
   const eo = listSamples().find((s) => /6u|eo/i.test(s.name + s.id));
   const pdf = FEATURED_EXAMPLE;
   // Only offer the reversible experiment on the stock example and familiar values.
-  const mass = useProjectStore(({ project }) => project.id === 'p_demo_3u'
+  const mass = useProjectStore(({ project }) => project.id.startsWith('p_demo_3u')
     ? project.components.find((c) => c.id === 'c_battery')?.values.mass?.expr : undefined);
+  // The first two steps name parts and requirements that only the demos have.
+  const isDemo = useProjectStore((s) => s.project.id.startsWith('p_demo_'));
+  const steps = isDemo ? STEPS : STEPS.filter((s) => !s.select);
   const experiment = () => {
     useProjectStore.getState().update((draft) => {
       const cell = draft.components.find((c) => c.id === 'c_battery')?.values.mass;
@@ -98,7 +101,7 @@ export function WelcomePanel() {
       {open && (
         <div className="welcome-body">
           <ol className="tour">
-            {STEPS.map((st, i) => (
+            {steps.map((st, i) => (
               <li key={st.id} className={done.includes(st.id) ? 'done' : ''}>
                 <button className="tour-step" onClick={() => run(st)} data-testid={`tour-${st.id}`}>
                   <span className="tour-num">{done.includes(st.id) ? <Check size={12} strokeWidth={3} /> : i + 1}</span>

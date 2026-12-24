@@ -10,6 +10,10 @@ import { baselineVersion, compareVersions } from './baselineCompare';
 import { exportReport, openProjectFile, saveProjectJson } from '../lib/projectActions';
 import { FileSpreadsheet, FileText, FileJson, Download, Loader2, Lock, FolderOpen, CircleCheck, CircleAlert, CircleX } from '../components/icons';
 import { EXAMPLE_REPORTS, type ExampleReport } from '../lib/examples';
+import { InteropError, toBasiliskScenario } from '../../interop/basilisk';
+import { toMassMeasurementProcedure, toVerificationProcedure } from '../../interop/ingenium';
+import { downloadBlob, safeFilename } from '../lib/files';
+import { useUi } from '../state/ui';
 import './ExportPage.css';
 
 const SHEETS = ['Summary', 'Mass budget', 'Power by mode', 'Power balance', 'Data budget', 'Orbit', 'Passes', 'Link budgets', 'Requirements', 'Parameters', 'Provenance'];
@@ -80,7 +84,7 @@ export function ExportPage() {
     setBusy(kind);
     try {
       await new Promise((r) => setTimeout(r, 0)); // let the spinner paint before the synchronous work
-      await exportReport(kind, { project, evaluation, orbit, links, ...extras() });
+      await exportReport(kind, { project, evaluation, orbit, links, ext, ...extras() });
     } finally {
       setBusy(null);
     }
@@ -89,7 +93,8 @@ export function ExportPage() {
   const reqs = evaluation ? Object.values(evaluation.requirements) : [];
   const count = (s: string) => reqs.filter((r) => r.status === s).length;
   const errs = evaluation?.errors.length ?? 0;
-  const notReady = !evaluation;
+  // While the orbit is recomputed, contact and eclipse values are missing or belong to the previous orbit.
+  const notReady = !evaluation || orbitStatus === 'computing';
 
   return (
     <div className="page export-page">
@@ -251,6 +256,8 @@ export function ExportPage() {
         />
       </div>
 
+      <ConnectedTools />
+
       <ExampleReports />
 
       <div className="callout info export-privacy">
@@ -300,6 +307,87 @@ function ExportCard({
         ))}
       </ul>
       <div className="export-action">{action}</div>
+    </div>
+  );
+}
+
+/* ---------------- Hand-over to the sister projects and to CI ---------------- */
+
+function ConnectedTools() {
+  const { project, evaluation, ext, orbitSummary } = useDerived();
+  const toast = useUi((s) => s.toast);
+  const [notes, setNotes] = useState<string[]>([]);
+
+  function save(kind: 'basilisk' | 'procedure' | 'weigh') {
+    if (!evaluation) return;
+    try {
+      if (kind === 'basilisk') {
+        const { scenario, notes: n } = toBasiliskScenario(project, evaluation, ext);
+        downloadBlob(new Blob([JSON.stringify(scenario, null, 2)], { type: 'application/json' }), safeFilename(project.name, 'basilisk.json'));
+        setNotes(n);
+      } else {
+        const r = kind === 'procedure' ? toVerificationProcedure(project, evaluation) : toMassMeasurementProcedure(project, evaluation);
+        downloadBlob(new Blob([r.text], { type: 'text/markdown' }), safeFilename(project.name, kind === 'procedure' ? 'verification.md' : 'weighing.md'));
+        setNotes(r.warnings);
+      }
+      toast('File saved to your downloads');
+    } catch (e) {
+      setNotes([]);
+      if (!(e instanceof InteropError)) throw e;
+      toast(e.message, 'error');
+    }
+  }
+
+  return (
+    <div className="card export-tools" data-testid="connected-tools">
+      <div className="card-header">
+        <h2>Use this design in other tools</h2>
+      </div>
+      <div className="card-body export-tools-grid">
+        <div>
+          <strong>Fly it in a simulator</strong>
+          <p>
+            Loads, battery, array, orbit, stations and targets as a scenario for{' '}
+            <a href="https://github.com/ArmaanMalhotra/armaans-basilisk" target="_blank" rel="noopener noreferrer">Armaan's Basilisk</a>, which adds
+            numerical orbit propagation, failures and Monte Carlo runs. Open it there with Import.
+          </p>
+          <button className="btn btn-sm" disabled={!evaluation || !orbitSummary} onClick={() => save('basilisk')} data-testid="export-basilisk">
+            <Download size={13} /> Simulator scenario
+          </button>
+        </div>
+        <div>
+          <strong>Test it on the bench</strong>
+          <p>
+            Draft procedures with limits taken from your requirements and mass budget. Paste the text into{' '}
+            <a href="https://github.com/ArmaanMalhotra/armaans-ingenium" target="_blank" rel="noopener noreferrer">Armaan's Ingenium</a>, or use it as a document.
+          </p>
+          <div className="row-wrap">
+            <button className="btn btn-sm" disabled={!evaluation} onClick={() => save('procedure')} data-testid="export-procedure">
+              <Download size={13} /> Requirement tests
+            </button>
+            <button className="btn btn-sm" disabled={!evaluation} onClick={() => save('weigh')} data-testid="export-weigh">
+              <Download size={13} /> Weighing procedure
+            </button>
+          </div>
+        </div>
+        <div>
+          <strong>Check it on every Git commit</strong>
+          <p>
+            Keep the project file in Git. This one-file command fails the build when a requirement breaks and lists what changed in a pull request. Needs
+            Node 22 or newer.
+          </p>
+          <a className="btn btn-sm" href="./cli/satsheet.mjs" download data-testid="download-cli">
+            <Download size={13} /> Command line tool
+          </a>
+        </div>
+      </div>
+      {notes.length > 0 && (
+        <ul className="export-tools-notes" data-testid="export-notes">
+          {notes.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

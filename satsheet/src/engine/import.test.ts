@@ -362,4 +362,20 @@ describe('importComponentsFromRows', () => {
     expect(res.warnings.length).toBeGreaterThan(0);
     expect(importComponentsFromRows([], blank3U()).components).toEqual([]);
   });
+
+  it('skips contingency, dry-mass and footnote rows, which are not parts', () => {
+    const rows: Cell[][] = [
+      ['Subsystem', 'Component', 'Mass [kg]'],
+      ['EPS', 'Battery', 0.5],
+      ['EPS', 'Contingency heater', 0.1],
+      [null, 'Contingency (10%)', 0.05],
+      [null, 'System margin', 0.1],
+      ['Dry mass', null, 0.65],
+      ['* masses from datasheets unless noted', null, null],
+      [null, 'Note: harness not included', null],
+    ];
+    const res = importComponentsFromRows(rows, blank3U());
+    expect(res.components.map((c) => c.name)).toEqual(['EPS', 'Battery', 'Contingency heater']);
+    expect(res.skippedRows).toEqual([3, 4, 5, 6, 7]);
+  });
 });

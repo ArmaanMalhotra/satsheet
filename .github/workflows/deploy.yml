@@ -45,6 +45,7 @@ jobs:
           cache-dependency-path: satsheet/package-lock.json
       - run: npm ci
       - run: npx vite build
+      - run: npx vite build -c vite.cli.config.ts
       - uses: actions/upload-pages-artifact@v3
         with:
           path: satsheet/dist

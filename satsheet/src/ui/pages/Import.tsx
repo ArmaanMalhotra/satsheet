@@ -3,7 +3,7 @@
  * Parsing/interpretation is done by the engine (importComponentsFromRows); the UI only lets the
  * user override the detected meaning of a column by rewriting its header to a canonical one.
  */
-import { useMemo, useRef, useState, type DragEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import type { Component, Project } from '../../model/types';
 import { evaluateProject, exportImportTemplateRows, importComponentsFromRows, type Cell, type ImportResult } from '../../engine';
 import { useDerived } from '../state/derived';
@@ -13,6 +13,7 @@ import { loadProject } from '../lib/projectActions';
 import { createBlankProject } from '../lib/samples';
 import { downloadBlob, safeFilename } from '../lib/files';
 import { parseCsv, toCsv } from '../lib/csv';
+import { readSheets } from '../lib/readTable';
 import { uid } from '../lib/ids';
 import { fmtIn, fmtQ } from '../lib/format';
 import { MATURITY_LABEL } from './tree/TreeGrid';
@@ -122,6 +123,20 @@ function cellStr(c: Cell): string {
   return String(c);
 }
 
+/** The sheet that reads as a parts list: most components found below a recognised header, else the first sheet. */
+function bestSheet(sheets: { name: string; rows: Cell[][] }[], project: Project) {
+  let best = sheets[0];
+  let most = 0;
+  for (const s of sheets) {
+    const r = importComponentsFromRows(s.rows, project);
+    if (r.headerRow >= 0 && r.components.length > most) {
+      best = s;
+      most = r.components.length;
+    }
+  }
+  return best;
+}
+
 /** Guess a unit from a detected mapping label like "mass (g)". */
 function unitFromLabel(label: string | undefined): string | undefined {
   const m = label?.match(/\(([^)]+)\)\s*$/);
@@ -135,6 +150,7 @@ export function ImportPage() {
   const [step, setStep] = useState<Step>(1);
   const [fileName, setFileName] = useState('');
   const [rows, setRows] = useState<Cell[][] | null>(null);
+  const [sheets, setSheets] = useState<{ name: string; rows: Cell[][] }[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [headerRowOverride, setHeaderRowOverride] = useState<number | null>(null);
@@ -226,19 +242,10 @@ export function ImportPage() {
     setBusy(true);
     setLoadError(null);
     try {
-      let data: Cell[][];
-      if (/\.(xlsx|xlsm)$/i.test(f.name)) {
-        const { readSheet } = await import('read-excel-file/browser');
-        data = (await readSheet(f)) as Cell[][];
-      } else if (/\.(csv|txt|tsv)$/i.test(f.name) || f.type.includes('csv') || f.type.startsWith('text/')) {
-        data = parseCsv(await f.text());
-      } else if (/\.xls$/i.test(f.name)) {
-        throw new Error('Old .xls files are not supported — save the sheet as .xlsx or .csv first.');
-      } else {
-        throw new Error('Unsupported file type. Use .xlsx or .csv.');
-      }
-      if (!data.length) throw new Error('The file has no rows.');
+      const all = await readSheets(f);
+      const data = (all.length > 1 ? bestSheet(all, project) : all[0]).rows;
       start(f.name, data);
+      setSheets(all);
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -249,10 +256,28 @@ export function ImportPage() {
   function start(name: string, data: Cell[][]) {
     setFileName(name);
     setRows(data);
+    setSheets([]);
     setOverrides({});
     setHeaderRowOverride(null);
     setStep(2);
   }
+
+  // Cells copied from Excel or Google Sheets arrive as tab-separated text.
+  useEffect(() => {
+    if (step !== 1) return;
+    const onPaste = (e: globalThis.ClipboardEvent) => {
+      if ((e.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable]')) return;
+      const text = e.clipboardData?.getData('text/plain') ?? '';
+      if (!text.trim()) return;
+      e.preventDefault();
+      const cells = parseCsv(text, false, text.includes('\t') ? '\t' : undefined); // commas inside copied cells are text
+      if (cells.length < 2 || !cells.some((r) => r.length > 1)) return setLoadError('Copy at least two rows and two columns, including the row with the column names, then paste again.');
+      setLoadError(null);
+      start('Pasted cells', cells);
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  });
 
   function onDrop(e: DragEvent) {
     e.preventDefault();
@@ -348,7 +373,7 @@ export function ImportPage() {
               <FileUp size={22} />
             </div>
             <div className="imp-drop-title">{busy ? 'Reading…' : 'Drop an .xlsx or .csv file here'}</div>
-            <div className="muted small">or click to choose a file · the first sheet is used · nothing leaves your browser</div>
+            <div className="muted small">or click to choose a file, or copy cells in Excel or Google Sheets and press {/Mac/.test(navigator.platform) ? '⌘V' : 'Ctrl+V'} here · nothing leaves your browser</div>
             <input
               ref={inputRef}
               type="file"
@@ -404,6 +429,12 @@ export function ImportPage() {
         <MappingStep
           rows={rows}
           fileName={fileName}
+          sheets={sheets}
+          onSheet={(r) => {
+            setRows(r);
+            setHeaderRowOverride(null);
+            setOverrides({});
+          }}
           headerRow={headerRow}
           setHeaderRow={(n) => {
             setHeaderRowOverride(n);
@@ -531,6 +562,8 @@ function Stepper({ step, enabled, onStep }: { step: Step; enabled: boolean[]; on
 function MappingStep({
   rows,
   fileName,
+  sheets,
+  onSheet,
   headerRow,
   setHeaderRow,
   auto,
@@ -544,6 +577,9 @@ function MappingStep({
 }: {
   rows: Cell[][];
   fileName: string;
+  /** Non-empty sheets of the workbook (empty for CSV). */
+  sheets: { name: string; rows: Cell[][] }[];
+  onSheet: (rows: Cell[][]) => void;
   headerRow: number;
   setHeaderRow: (n: number) => void;
   auto: ImportResult | null;
@@ -569,9 +605,30 @@ function MappingStep({
           <FileSpreadsheet size={15} />
           <h2>{fileName}</h2>
           <span className="muted small">
-            {rows.length} rows · header on row {headerRow + 1}
+            {rows.length} rows · {headerRow >= 0 ? `header on row ${headerRow + 1}` : 'no header row found'}
           </span>
           <span className="spacer" />
+          {sheets.length > 1 && (
+            <>
+              <label className="field-label" htmlFor="imp-sheet" style={{ margin: 0 }}>
+                Sheet
+              </label>
+              <select
+                id="imp-sheet"
+                className="select"
+                style={{ width: 170 }}
+                value={sheets.findIndex((s) => s.rows === rows)}
+                onChange={(e) => onSheet(sheets[Number(e.target.value)].rows)}
+                data-testid="import-sheet"
+              >
+                {sheets.map((s, i) => (
+                  <option key={s.name} value={i}>
+                    {s.name} ({s.rows.length} rows)
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
           <label className="field-label" htmlFor="hdr-row" style={{ margin: 0 }}>
             Header row
           </label>

@@ -5,7 +5,7 @@
  *   param:<slug>                 parameter
  *   own:<comp>.<prop>[.<mode>]   a component's own value (one unit)
  *   tot:<comp>.<prop>[.<mode>]   a component's roll-up (cbe/mev/margin share one node)
- *   power | data | thermal | lifetime | deltav   budgets (power.* etc.)
+ *   power | data | thermal | lifetime | deltav | sim | payload | massprops | adcs   budgets (power.* etc.)
  *   orbit                        orbit results (orbit.*)
  *   link:<slug>                  link results (link.<slug>.*)
  *   req:<id>                     requirement (check + {{text}})
@@ -17,6 +17,7 @@ import type { Component, ExternalInputs, ImpactReport, Project } from '../model/
 import { collectRefs, parseExpression } from './expr';
 import { compareEvaluations } from './diff';
 import { evaluateProjectImpl } from './evaluate';
+import { isAdcsPath } from '../adcs/node';
 
 export type DependencyKind = 'parameter' | 'component' | 'system' | 'budget' | 'orbit' | 'link' | 'requirement';
 
@@ -39,7 +40,9 @@ interface Graph {
   info: Map<string, Omit<DependencyInfo, 'depth'>>;
 }
 
-const BUDGETS = new Set(['power', 'data', 'thermal', 'lifetime', 'deltav']);
+const BUDGETS = new Set(['power', 'data', 'thermal', 'lifetime', 'deltav', 'sim']);
+/** orbit.* values that come from the lifetime analysis (mass, drag area), not from the orbit alone. */
+const LIFETIME_BACKED = new Set(['lifetime', 'disposal_time', 'time_in_orbit', 'casualty_risk']);
 
 function refsOf(src: string | undefined | null): string[] {
   if (!src || typeof src !== 'string') return [];
@@ -83,7 +86,10 @@ class Resolver {
     const segs = ref.split('.');
     const first = segs[0];
     if (BUDGETS.has(first)) return [first];
-    if (first === 'orbit') return ['orbit'];
+    // payload.* is the imager unless a component called "payload" has that property (see EngineContext.isPayloadRef).
+    if (first === 'payload' && this.p.payload && segs.length > 1 && !(this.compBySlug.has(first) && this.propMode.has(segs[1]))) return [first];
+    if (isAdcsPath(segs, (s) => this.compBySlug.has(s), (k) => this.propMode.has(k))) return [first === 'adcs' ? 'adcs' : 'massprops'];
+    if (first === 'orbit') return LIFETIME_BACKED.has(segs[1]) ? ['orbit', 'lifetime'] : ['orbit'];
     if (first === 'link') return segs[1] ? [`link:${segs[1]}`] : [];
     if (first === 'system') {
       if (!this.root || !segs[1]) return [];
@@ -191,9 +197,13 @@ function buildGraph(p: Project): Graph {
   budget('power', 'Power budget', [...rootTot('power'), 'orbit'], p.power);
   const dl = (p.links ?? []).find((l) => l.id === p.data?.downlinkLinkId);
   budget('data', 'Data budget', [...rootTot('data_rate'), 'orbit', ...(dl ? [`link:${dl.slug}`] : [])], p.data);
+  budget('sim', 'Mission simulation', ['power', 'data', 'orbit'], undefined);
   if (p.thermal) budget('thermal', 'Thermal budget', ['power', 'orbit'], p.thermal);
   if (p.lifetime) budget('lifetime', 'Orbital lifetime', [...rootTot('mass'), 'orbit'], p.lifetime);
+  if (p.payload) budget('payload', 'Imaging payload', ['orbit'], p.payload);
   if (p.propulsion) budget('deltav', 'Delta-v budget', [...rootTot('mass'), 'orbit'], p.propulsion);
+  if (p.adcs || p.components.some((c) => c.layout)) budget('massprops', 'Mass properties', rootTot('mass'), [p.components.map((c) => c.layout), p.adcs?.centre, p.adcs?.limits]);
+  if (p.adcs) budget('adcs', 'Pointing & actuators', ['massprops', 'orbit'], [p.adcs.disturbance, p.adcs.actuators, p.adcs.pointing]);
 
   for (const r of p.requirements) {
     const node = `req:${r.id}`;

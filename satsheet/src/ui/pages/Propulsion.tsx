@@ -5,7 +5,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { DeltaVBudget, LifetimeConfig, LifetimeResult, Maneuver, PropulsionConfig } from '../../model/types';
 import { REENTRY_ALTITUDE_KM } from '../../orbit/lifetime';
+import { useDisposalPlan } from '../lib/disposal';
 import { useDerived } from '../state/derived';
+import { nameList } from '../../engine';
 import { useProjectStore } from '../state/store';
 import { useUi } from '../state/ui';
 import { uid } from '../lib/ids';
@@ -149,7 +151,10 @@ function Header() {
 }
 
 function Kpis({ dv, life, limitYears }: { dv?: DeltaVBudget; life?: LifetimeResult; limitYears: number }) {
+  const { evaluation } = useDerived();
+  const missing = evaluation?.mass.missing;
   const propOk = dv?.propellantMarginPct === undefined ? null : dv.propellantMarginPct >= 0;
+  const plan = useDisposalPlan();
   const lifeOk = life && Number.isFinite(life.lifetimeYears) ? life.compliant : null;
   return (
     <div className="prop-kpis">
@@ -163,7 +168,7 @@ function Kpis({ dv, life, limitYears }: { dv?: DeltaVBudget; life?: LifetimeResu
         </div>
         <div className="kpi-sub">{dv ? `${fmtFixed(dv.totalDvMs, 1)} m/s before margin · ${dv.maneuvers.length} manoeuvres` : 'Propulsion not enabled'}</div>
       </div>
-      <div className={`card card-pad ${propOk === null ? '' : propOk ? 'prop-kpi-pass' : 'prop-kpi-fail'}`}>
+      <div className={`card card-pad ${propOk === null || (propOk && missing) ? '' : propOk ? 'prop-kpi-pass' : 'prop-kpi-fail'}`}>
         <div className="kpi-label">
           <Fuel size={14} /> Propellant required
         </div>
@@ -173,9 +178,12 @@ function Kpis({ dv, life, limitYears }: { dv?: DeltaVBudget; life?: LifetimeResu
         </div>
         <div className="kpi-sub">
           {dv?.propellantMarginPct !== undefined ? (
-            <span className={`pill ${propOk ? 'pill-pass' : 'pill-fail'}`}>
-              {propOk ? <CircleCheck size={12} /> : <CircleX size={12} />} {fmtSigned(dv.propellantMarginPct, 0)} % vs loaded
-            </span>
+            <>
+              <span className={`pill ${!propOk ? 'pill-fail' : missing ? 'pill-warn' : 'pill-pass'}`}>
+                {propOk ? <CircleCheck size={12} /> : <CircleX size={12} />} {fmtSigned(dv.propellantMarginPct, 0)} % vs loaded
+              </span>
+              {propOk && missing && <div className="small">Not final: no mass entered for {nameList(missing)}.</div>}
+            </>
           ) : dv ? (
             'Set loaded propellant to check margin'
           ) : (
@@ -196,7 +204,7 @@ function Kpis({ dv, life, limitYears }: { dv?: DeltaVBudget; life?: LifetimeResu
           {dv?.availableDvMs !== undefined ? `${fmtSigned(dv.availableDvMs - dv.totalDvWithMarginMs, 1)} m/s headroom` : 'from loaded propellant'}
         </div>
       </div>
-      <div className={`card card-pad ${lifeOk === null ? '' : lifeOk ? 'prop-kpi-pass' : 'prop-kpi-fail'}`}>
+      <div className={`card card-pad ${lifeOk === null ? '' : plan.drag === 'pass' || plan.burn === 'pass' ? 'prop-kpi-pass' : plan.drag === 'unchecked' || plan.burn === 'unchecked' ? '' : 'prop-kpi-fail'}`}>
         <div className="kpi-label">
           <Timer size={14} /> Orbital lifetime
         </div>
@@ -208,7 +216,15 @@ function Kpis({ dv, life, limitYears }: { dv?: DeltaVBudget; life?: LifetimeResu
           {lifeOk === null ? (
             life ? 'Not computed' : 'Lifetime not enabled'
           ) : (
-            <ComplianceBadge ok={lifeOk} limitYears={limitYears} />
+            <>
+              {plan.drag === 'unchecked' ? <span className="pill pill-warn" data-testid="lifetime-compliance">Not final</span> : <ComplianceBadge ok={lifeOk} limitYears={limitYears} />}
+              {plan.planned && (
+                <div className="small" data-testid="lifetime-burn">
+                  By drag alone. {plan.years !== null && <>After the deorbit burn: <b className={plan.burn === 'pass' ? 'txt-pass' : plan.burn === 'fail' ? 'txt-fail' : 'txt-warn'}>{fmtNum(plan.years, 2)} years</b>. </>}
+                </div>
+              )}
+              {plan.problem && <div className="small txt-warn" data-testid="lifetime-problem">{plan.problem}.</div>}
+            </>
           )}
         </div>
       </div>
@@ -471,12 +487,13 @@ function PropConfigCard({ cfg, dv }: { cfg: PropulsionConfig; dv?: DeltaVBudget 
 /* ---------------- Lifetime ---------------- */
 
 function LifetimeCard({ life, cfg }: { life?: LifetimeResult; cfg: LifetimeConfig }) {
+  const plan = useDisposalPlan();
   const go = useUi((s) => s.go);
   return (
     <div className="card">
       <div className="card-header">
         <h2>Natural decay</h2>
-        {life && Number.isFinite(life.lifetimeYears) && <ComplianceBadge ok={life.compliant} limitYears={cfg.limitYears} />}
+        {life && Number.isFinite(life.lifetimeYears) && plan.drag !== 'unchecked' && <ComplianceBadge ok={life.compliant} limitYears={cfg.limitYears} />}
         <span className="spacer" />
         {life && (
           <Tip text={life.model}>

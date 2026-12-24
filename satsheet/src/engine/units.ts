@@ -114,6 +114,7 @@ const U: Record<string, UnitDef> = {
   g: { factor: 1e-3, dim: DIMS.mass, prefixable: true },
   t: { factor: 1000, dim: DIMS.mass, prefixable: false },
   lb: { factor: 0.45359237, dim: DIMS.mass, prefixable: false },
+  oz: { factor: 0.45359237 / 16, dim: DIMS.mass, prefixable: false }, // avoirdupois ounce
   // length
   m: { factor: 1, dim: DIMS.length, prefixable: true },
   // time
@@ -177,6 +178,14 @@ export interface ParsedUnit {
 export const OFFSET_UNITS: Record<string, number> = { degC: 273.15, '°C': 273.15 };
 export const ZERO_CELSIUS_K = 273.15;
 
+const SUB_UNIT_FORBIDDEN = new Set(['bit', 'b', 'B', 'bps']);
+
+/** Error text for an unknown unit atom, with a hint for lower-case "mbps"/"mbit". */
+export function unknownUnitMessage(sym: string): string {
+  const m = /^m(bit|b|B|bps)$/.exec(sym);
+  return m ? `Unknown unit "${sym}": use "M${m[1]}" for mega (10^6); a small m means milli` : `Unknown unit "${sym}"`;
+}
+
 /** Look up a single unit atom such as "kg", "mW", "kbit", "%". Returns null if unknown. */
 export function lookupAtom(sym: string): ParsedUnit | null {
   const exact = U[sym];
@@ -185,6 +194,8 @@ export function lookupAtom(sym: string): ParsedUnit | null {
   if (sym.length >= 2) {
     const p = PREFIXES[sym[0]];
     const base = U[sym.slice(1)];
+    // Nobody budgets in milli-bits: "10 mbps" means 10 Mbps, not 0.01 bit/s. Reject it rather than guess.
+    if (p !== undefined && p < 1 && base && SUB_UNIT_FORBIDDEN.has(sym.slice(1))) return null;
     if (p !== undefined && base && base.prefixable) return { factor: p * base.factor, dim: base.dim };
   }
   return null;
@@ -234,7 +245,7 @@ export function parseUnit(text: string): ParsedUnit {
       }
       i += sym.length;
       let atom: ParsedUnit | null = sym === '1' ? { factor: 1, dim: DIMLESS } : lookupAtom(sym);
-      if (!atom) throw new UnitError(`Unknown unit "${sym}"`);
+      if (!atom) throw new UnitError(unknownUnitMessage(sym));
       let exp = 1;
       if (s[i] === '^') {
         const em = /^\^(-?\d+)/.exec(s.slice(i));

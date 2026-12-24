@@ -16,6 +16,8 @@ export type CellValue = string | number | null;
 
 export interface Cell {
   v: CellValue;
+  /** Full-precision number behind a text value: written to Excel as a General-format number. */
+  num?: number;
   /** Decimals for numbers (overrides the column default). */
   decimals?: number;
   status?: CheckStatus;
@@ -121,7 +123,7 @@ export function cell(v: CellValue | undefined, opts: Omit<Cell, 'v'> = {}): Cell
 export const n = (v: number | null | undefined, decimals?: number, opts: Omit<Cell, 'v' | 'decimals'> = {}): Cell =>
   cell(v ?? null, decimals === undefined ? opts : { ...opts, decimals });
 export const t = (v: string | null | undefined, opts: Omit<Cell, 'v'> = {}): Cell => cell(v ?? null, opts);
-export const statusCell = (s: CheckStatus): Cell => ({ v: STATUS_LABEL[s], status: s, bold: true });
+export const statusCell = (s: CheckStatus, text = STATUS_LABEL[s]): Cell => ({ v: text, status: s, bold: true });
 
 /** Key/value/unit table. */
 export function kvTable(id: string, title: string | undefined, rows: Array<[string, Cell, string?]>, note?: string): Table {

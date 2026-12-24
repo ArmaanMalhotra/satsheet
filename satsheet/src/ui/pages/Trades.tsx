@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Evaluation, ExternalInputs, Project, TradeStudy } from '../../model/types';
 import {
   autoUnit, evaluateExpression, parseLiteral, runTradeStudy, setVariable, solveMinimum, type SolveResult, type TradeResultExt, type TradeVariable,
+  isFeasible,
 } from '../../engine';
 import {
   SlidersHorizontal, Plus, Copy, Trash2, Play, WandSparkles, Check, X, Sparkles, Loader2, AlertTriangle, CircleCheck, CircleX, TrendingUp,
@@ -551,7 +552,7 @@ function StudyResults({
   const solveKey = JSON.stringify([study.variable, study.range]);
   const sol = solve && solve.key === solveKey ? solve.res : null;
   const pts = result?.points ?? [];
-  const nFeasible = pts.filter((p) => p.fail === 0).length;
+  const nFeasible = pts.filter(isFeasible).length;
   const fmtX = (x: number) => `${fmtNum(x, 4)}${unit ? ' ' + unit : ''}`;
 
   return (
@@ -697,7 +698,7 @@ function StudyResults({
               </thead>
               <tbody>
                 {pts.map((p, i) => (
-                  <tr key={i} data-testid="trade-row" className={p.fail ? 'ts-bad' : 'ts-ok'}>
+                  <tr key={i} data-testid="trade-row" className={isFeasible(p) ? 'ts-ok' : 'ts-bad'}>
                     <td className="r num">{fmtNum(p.input, 4)}</td>
                     {series.map((s) => (
                       <td key={s.ref} className="r num">
@@ -707,7 +708,7 @@ function StudyResults({
                     <td className="r num txt-pass">{p.pass}</td>
                     <td className={`r num ${p.warn ? 'txt-warn' : 'muted'}`}>{p.warn}</td>
                     <td className={`r num ${p.fail ? 'txt-fail' : 'muted'}`}>{p.fail}</td>
-                    <td className="c">{p.fail === 0 ? <Check size={14} className="txt-pass" /> : <X size={14} className="txt-fail" />}</td>
+                    <td className="c">{isFeasible(p) ? <Check size={14} className="txt-pass" /> : p.fail ? <X size={14} className="txt-fail" /> : <span className="txt-warn" title="Some checks have no final result">open</span>}</td>
                   </tr>
                 ))}
               </tbody>

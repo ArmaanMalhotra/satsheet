@@ -2,6 +2,8 @@
  * Phase 2 report sections: thermal, delta-v, lifetime, imaging targets, trade studies,
  * verification appendix and charts. Each builder returns null when its data is absent.
  */
+import { evaluateExpression, isFeasible } from '../engine';
+import { disposalPlan } from '../engine/consistency';
 import type { CheckStatus, GoldenResult, ReportContext, TradeStudy } from '../model/types';
 import { fmtDateTime, fmtNumber } from './format';
 import {
@@ -201,12 +203,13 @@ export function buildDeltaV(ctx: ReportContext): Section | null {
       [t('Total', { bold: true }), t(''), n(null), n(dv.totalDvMs, 2, { bold: true }), n(dv.totalDvWithMarginMs, 2, { bold: true }), n(dv.requiredPropellantKg * 1000, 1, { bold: true })],
     ],
   };
+  const loaded = prop?.propellantMassExpr?.trim() ? evaluateExpression(prop.propellantMassExpr, ctx.project, ctx.ext ?? { links: ctx.links }) : null;
   const rows: Array<[string, Cell, string?]> = [
     ['Specific impulse', t(prop?.ispS ?? '-')],
     ['Total delta-v (no margin)', n(dv.totalDvMs, 2), 'm/s'],
     ['Total delta-v with margins', n(dv.totalDvWithMarginMs, 2, { bold: true }), 'm/s'],
     ['Propellant required', n(dv.requiredPropellantKg * 1000, 1, { bold: true }), 'g'],
-    ['Propellant loaded', t(prop?.propellantMassExpr ?? 'not specified')],
+    ['Propellant loaded', loaded && 'si' in loaded && loaded.unit === 'kg' ? n(loaded.si * 1000, 1) : t(prop?.propellantMassExpr ?? 'not specified'), loaded && 'si' in loaded && loaded.unit === 'kg' ? 'g' : ''],
     ['Delta-v available with loaded propellant', n(dv.availableDvMs ?? null, 2), 'm/s'],
     ['Propellant margin', n(margin ?? null, 1, { bold: true }), '%'],
   ];
@@ -228,10 +231,14 @@ export function buildLifetime(ctx: ReportContext): Section | null {
   if (!lt) return null;
   const cfg = ctx.project.lifetime;
   const limit = cfg?.limitYears;
+  const plan = disposalPlan(ctx.project, ctx.ext ?? { links: ctx.links }, ctx.evaluation);
   const kv = kvTable('lifetime_kv', 'Orbital lifetime and disposal', [
     ['Predicted orbital lifetime', n(lt.lifetimeYears, 2, { bold: true }), 'years'],
     ['Disposal limit', n(limit ?? null, 1), 'years'],
-    ['Compliance', statusCell(lt.compliant ? 'pass' : 'fail'), ''],
+    [plan.planned ? 'Compliance by drag alone' : 'Compliance', statusCell(plan.drag === 'fail' && plan.planned ? 'warn' : plan.drag), ''],
+    ...(plan.planned ? [['Re-entry after the deorbit burn', plan.years === null ? t('Not calculated') : n(plan.years, 2, { bold: true }), plan.years === null ? '' : 'years'] as [string, Cell, string]] : []),
+    ...(plan.burn ? [['Compliance with the burn', statusCell(plan.burn), ''] as [string, Cell, string]] : []),
+    ...(plan.problem ? [['Still open', t(plan.problem), ''] as [string, Cell, string]] : []),
     ['Ballistic coefficient m/(Cd·A)', n(lt.ballisticCoefficientKgM2, 1), 'kg/m^2'],
     ['Drag area', t(cfg?.dragAreaM2 ?? '-')],
     ['Drag coefficient', t(cfg?.cd ?? '-')],
@@ -307,7 +314,7 @@ export function buildTargets(ctx: ReportContext): Section | null {
         n(r.maxRevisitHours),
       ];
     }),
-    note: 'Revisit = time between the starts of successive accesses within the analysis window.',
+    note: 'Revisit = time from the end of one access to the start of the next. The maximum also counts the waits at the start and end of the analysis window, so with few accesses it can be much longer than the mean.',
   };
   const list: Table = {
     id: 'targets_accesses',
@@ -385,7 +392,7 @@ export function buildTradeStudies(ctx: ReportContext): Section | null {
         n(p.pass),
         n(p.warn, 0, p.warn > 0 ? { status: 'warn' } : {}),
         n(p.fail, 0, p.fail > 0 ? { status: 'fail' } : {}),
-        statusCell(p.fail === 0 ? 'pass' : 'fail'),
+        statusCell(isFeasible(p) ? 'pass' : p.fail ? 'fail' : 'unchecked'),
       ]),
       note:
         result.feasibleMin !== undefined && result.feasibleMax !== undefined
@@ -421,7 +428,7 @@ export function buildTradeStudies(ctx: ReportContext): Section | null {
 /* Verification appendix                                               */
 /* ------------------------------------------------------------------ */
 
-const AREA_LABEL: Record<GoldenResult['area'], string> = { engine: 'Engine', orbit: 'Orbit', link: 'Link', power: 'Power' };
+const AREA_LABEL: Record<GoldenResult['area'], string> = { engine: 'Engine', orbit: 'Orbit', payload: 'Imaging payload', link: 'Link', power: 'Power', adcs: 'Pointing' };
 
 export function buildVerification(ctx: ReportContext): Section | null {
   const v = ctx.validation;
@@ -537,15 +544,17 @@ export function phase2Kpis(ctx: ReportContext): Kpi[] {
     });
   }
   const lt = ctx.evaluation.lifetime;
+  const plan = lt ? disposalPlan(ctx.project, ctx.ext ?? { links: ctx.links }, ctx.evaluation) : null;
+  const limit = ctx.project.lifetime?.limitYears ?? 5;
   if (lt) {
     out.push({
       id: 'lifetime',
-      label: 'Orbital lifetime',
+      label: plan?.planned ? 'Orbital lifetime by drag alone' : 'Orbital lifetime',
       value: lt.lifetimeYears,
       unit: 'years',
       decimals: 1,
-      status: lt.compliant ? 'pass' : 'fail',
-      detail: ctx.project.lifetime ? `limit ${ctx.project.lifetime.limitYears} years` : undefined,
+      status: plan!.drag === 'pass' || plan!.burn === 'pass' ? 'pass' : plan!.drag === 'unchecked' || plan!.burn === 'unchecked' ? 'unchecked' : 'fail',
+      detail: ctx.project.lifetime ? `${plan?.planned && plan.years !== null ? `${fmtNumber(plan.years, 1)} years after the deorbit burn · ` : ''}${plan?.problem ? `${plan.problem} · ` : ''}limit ${ctx.project.lifetime.limitYears} years` : undefined,
     });
   }
   const dv = ctx.evaluation.deltaV;
@@ -556,7 +565,7 @@ export function phase2Kpis(ctx: ReportContext): Kpi[] {
       value: dv.totalDvWithMarginMs,
       unit: 'm/s',
       decimals: 1,
-      status: dv.propellantMarginPct === undefined ? undefined : dv.propellantMarginPct >= 0 ? 'pass' : 'fail',
+      status: dv.propellantMarginPct === undefined ? undefined : dv.propellantMarginPct < 0 ? 'fail' : ctx.evaluation.mass.missing ? 'unchecked' : 'pass',
       detail: `propellant ${fmtNumber(dv.requiredPropellantKg * 1000, 0)} g` + (dv.propellantMarginPct !== undefined ? ` · margin ${fmtNumber(dv.propellantMarginPct, 1)} %` : ''),
     });
   }
@@ -588,7 +597,14 @@ export function phase2Issues(ctx: ReportContext): Array<[string, string, CheckSt
   }
   const lt = ctx.evaluation.lifetime;
   if (lt) {
-    if (!lt.compliant) out.push(['Lifetime', 'Disposal', 'fail', `lifetime ${fmtNumber(lt.lifetimeYears, 1)} years exceeds the ${ctx.project.lifetime?.limitYears ?? '?'}-year limit`]);
+    const plan = disposalPlan(ctx.project, ctx.ext ?? { links: ctx.links }, ctx.evaluation);
+    const limit = ctx.project.lifetime?.limitYears ?? 5;
+    const drag = `lifetime ${fmtNumber(lt.lifetimeYears, 1)} years by drag alone exceeds the ${limit}-year limit`;
+    if (!lt.compliant) {
+      if (plan.burn === 'pass') out.push(['Lifetime', 'Disposal', 'warn', `depends on the deorbit burn (${fmtNumber(plan.years ?? null, 1)} years after it): ${drag}`]);
+      else if (plan.burn === 'unchecked') out.push(['Lifetime', 'Disposal', 'unchecked', `${drag}. ${plan.problem}`]);
+      else out.push(['Lifetime', 'Disposal', 'fail', plan.problem ? `${drag}. ${plan.problem}` : plan.years === null ? drag : `${fmtNumber(plan.years, 1)} years after the deorbit burn, over the ${limit}-year limit`]);
+    } else if (plan.drag === 'unchecked') out.push(['Lifetime', 'Disposal', 'unchecked', `lifetime is not final. ${plan.problem ?? ''}`]);
     for (const w of lt.warnings) out.push(['Lifetime', 'Orbital lifetime', 'warn', w]);
   }
   const dv = ctx.evaluation.deltaV;

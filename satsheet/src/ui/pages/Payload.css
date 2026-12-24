@@ -1,0 +1,29 @@
+/* Imaging payload page */
+.pl-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+@media (max-width: 1180px) { .pl-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.pl-notes { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.pl-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(330px, 1fr); gap: 12px; align-items: start; margin-top: 12px; }
+@media (max-width: 1240px) { .pl-grid { grid-template-columns: 1fr; } }
+.pl-inputs { display: flex; flex-direction: column; gap: 6px; }
+.pl-group { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-3); font-weight: 600; margin-top: 8px; padding-bottom: 2px; border-bottom: 1px solid var(--border); }
+.pl-group:first-child { margin-top: 0; }
+.pl-field { display: grid; grid-template-columns: 158px minmax(0, 1fr); gap: 10px; align-items: center; min-height: 30px; }
+.pl-field-label { font-size: 12px; color: var(--text-2); display: flex; align-items: center; gap: 4px; }
+.pl-scroll { overflow-x: auto; }
+.pl-bands th, .pl-bands td { padding: 0 6px; }
+.pl-bands th:first-child, .pl-bands td:first-child { padding-left: 14px; }
+.pl-bands td > .input { width: 112px; }
+.pl-bands .fi { width: 84px; }
+.pl-bands td:nth-child(7) .fi { width: 118px; }
+.pl-why { color: var(--text-3); font-size: 11.5px; font-style: italic; white-space: normal; }
+.pl-budget { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.pl-budget .field { min-width: 170px; }
+.pl-section { margin-top: 12px; }
+.pl-noaa-item { border-top: 1px solid var(--border); }
+.pl-noaa-item:first-child { border-top: 0; }
+.pl-noaa-item > summary { display: flex; align-items: center; gap: 10px; padding: 8px 14px; cursor: pointer; font-size: 12.5px; }
+.pl-noaa-item > summary:hover { background: var(--bg-hover); }
+.pl-noaa-item .ttl { font-weight: 600; }
+.pl-noaa-body { padding: 0 14px 12px; display: flex; flex-direction: column; gap: 8px; }
+.pl-formula { font-family: var(--font-mono); font-size: 12px; padding: 8px 10px; background: var(--bg-sunken); border: 1px solid var(--border); border-radius: var(--radius); overflow-x: auto; }
+.pl-noaa-body ul { margin: 0; padding-left: 18px; font-size: 12px; color: var(--text-2); }

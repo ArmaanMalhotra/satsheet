@@ -6,6 +6,7 @@
 import { useMemo, useState } from 'react';
 import type { CatalogItem, CheckStatus, ImpactReport, MetricDelta, Project } from '../../model/types';
 import { applyCatalogItem, catalogStateForMode, listCatalog, previewChange } from '../../engine';
+import { batteryLinked, linkBattery } from '../../model/batteryLink';
 import { useDerived } from '../state/derived';
 import { useProjectStore } from '../state/store';
 import { useUi } from '../state/ui';
@@ -74,12 +75,62 @@ interface BrowserProps {
   compact?: boolean;
 }
 
+/** Category to open when swapping a part: its catalogue category, else one its own or its parent's name points to. */
+function categoryOf(id: string | null | undefined, project: Project, items: CatalogItem[]): CatalogItem['category'] | 'all' {
+  const c = project.components.find((x) => x.id === id);
+  if (!c) return 'all';
+  const known = items.find((i) => i.id === c.catalogId);
+  if (known) return known.category;
+  const parent = project.components.find((x) => x.id === c.parentId);
+  const hints: [CatalogItem['category'], RegExp][] = [
+    ['power', /batter|solar|\beps\b|\bpcdu\b|\bpdu\b|\bpower\b/i],
+    ['adcs', /wheel|torquer|star tracker|sun sensor|magnetometer|gnss|\bgps\b|\bimu\b|\badcs\b/i],
+    ['comms', /radio|transceiver|transmitter|antenna|\b(uhf|vhf)\b|[sx]-band|\bcomms?\b/i],
+    ['cdh', /computer|\bobc\b|memory|\bc&dh\b/i],
+    ['propulsion', /thruster|propuls/i],
+    ['thermal', /heater|\bmli\b|thermal/i],
+    ['payload', /camera|imager|payload/i],
+    ['harness', /harness|cabling/i],
+    ['structure', /structure|frame/i],
+  ];
+  for (const name of [c.name, parent?.name ?? '']) {
+    const hit = hints.find(([, re]) => re.test(name));
+    if (hit) return hit[0];
+  }
+  return 'all';
+}
+
+/** What a swap does to the power budget: a battery can set its capacity; array size stays a separate input. */
+function SizingNote({ item, project, link, setLink }: { item: CatalogItem; project: Project; link: boolean; setLink: (v: boolean) => void }) {
+  const wh = item.specs?.capacityWh;
+  const area = item.category === 'power' ? item.specs?.areaM2 : undefined;
+  if (wh !== undefined) {
+    if (batteryLinked(project)) return null; // the preview already shows the new capacity
+    return (
+      <label className="checkbox" data-testid="swap-sizing-note" style={{ marginBottom: 10 }}>
+        <input type="checkbox" checked={link} onChange={(e) => setLink(e.target.checked)} data-testid="swap-link-battery" />
+        <span>
+          Use this pack's {wh} Wh in the power budget, now {project.power.batteryCapacityWh}. Later battery swaps then update it too.
+        </span>
+      </label>
+    );
+  }
+  if (typeof area !== 'number') return null;
+  return (
+    <div className="callout warn" data-testid="swap-sizing-note" style={{ marginBottom: 10 }}>
+      This swap changes mass and load only. The power budget keeps its own array size. Each of these panels has {area} m² of bare cells: on Modes & power, enter
+      that with a packing factor of 1.
+    </div>
+  );
+}
+
 export function CatalogBrowser({ mode, targetId, onDone, compact }: BrowserProps) {
   const { project, ext } = useDerived();
   const items = useMemo(() => safe(() => listCatalog(), [] as CatalogItem[]), []);
   const [q, setQ] = useState('');
-  const [cat, setCat] = useState<CatalogItem['category'] | 'all'>('all');
+  const [cat, setCat] = useState<CatalogItem['category'] | 'all'>(() => (mode === 'swap' ? categoryOf(targetId, project, items) : 'all'));
   const [selId, setSelId] = useState<string | null>(null);
+  const [linkCapacity, setLinkCapacity] = useState(true);
   const [preview, setPreview] = useState<{ item: CatalogItem; report: ImpactReport } | { item: CatalogItem; error: string } | null>(null);
 
   const cats = useMemo(() => {
@@ -126,10 +177,16 @@ export function CatalogBrowser({ mode, targetId, onDone, compact }: BrowserProps
     }
   }
 
-  function startSwap(item: CatalogItem) {
+  function swapped(p: Project, item: CatalogItem, link: boolean): Project {
+    const next = applyCatalogItem(p, target!.id, item);
+    if (link && item.specs?.capacityWh !== undefined && !batteryLinked(next)) linkBattery(next, target!.id, `${item.specs.capacityWh} Wh`);
+    return next;
+  }
+
+  function startSwap(item: CatalogItem, link = linkCapacity) {
     if (!target) return;
     try {
-      const report = previewChange(project, ext, (p: Project) => applyCatalogItem(p, target.id, item));
+      const report = previewChange(project, ext, (p: Project) => swapped(p, item, link));
       setPreview({ item, report });
     } catch (e) {
       setPreview({ item, error: e instanceof Error ? e.message : String(e) });
@@ -141,8 +198,7 @@ export function CatalogBrowser({ mode, targetId, onDone, compact }: BrowserProps
     try {
       const oldName = target.name;
       useProjectStore.getState().update((d) => {
-        const next = applyCatalogItem(d, target.id, item);
-        Object.assign(d, next);
+        Object.assign(d, swapped(d, item, linkCapacity));
       });
       useUi.getState().toast(`Swapped “${oldName}” for “${item.name}” — ⌘Z to undo`);
       setPreview(null);
@@ -251,6 +307,15 @@ export function CatalogBrowser({ mode, targetId, onDone, compact }: BrowserProps
                   <strong className="ellipsis">{sel.name}</strong>
                 </div>
               </div>
+              <SizingNote
+                item={sel}
+                project={project}
+                link={linkCapacity}
+                setLink={(v) => {
+                  setLinkCapacity(v);
+                  startSwap(sel, v);
+                }}
+              />
               <ImpactPreview report={preview.report} />
               <div className="catb-preview-actions">
                 <button className="btn" onClick={() => setPreview(null)}>

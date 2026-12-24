@@ -4,11 +4,11 @@
  */
 import { useMemo, useState } from 'react';
 import type { Parameter, Project, RefInfo } from '../../model/types';
-import { RESERVED_SLUGS } from '../../engine';
+import { isUnitAtom, RESERVED_SLUGS } from '../../engine';
 import { useDerived } from '../state/derived';
 import { useProjectStore } from '../state/store';
 import { useUi } from '../state/ui';
-import { renameReferences, SLUG_RE, takenSlugs, makeSlug } from '../state/mutations';
+import { nameParameter, renameReferences, SLUG_RE, takenSlugs, makeSlug } from '../state/mutations';
 import { uid } from '../lib/ids';
 import { fmtQ } from '../lib/format';
 import { FormulaInput } from '../components/FormulaInput';
@@ -145,7 +145,7 @@ function ParamRow({ x, ev, used, onDelete, autoFocus }: { x: Parameter; ev?: { s
   return (
     <tr data-testid={`param-row-${x.slug}`}>
       <td>
-        <input className="cell-input" value={x.name} onChange={(e) => set((q) => void (q.name = e.target.value), 'name')} aria-label="Parameter name" title={x.name} autoFocus={autoFocus} onFocus={(e) => autoFocus && e.target.select()} />
+        <input className="cell-input" value={x.name} onChange={(e) => set((q) => void (q.name = e.target.value), 'name')} onBlur={() => update((p) => nameParameter(p, x.id), `name:${x.id}`)} aria-label="Parameter name" title={x.name} autoFocus={autoFocus} onFocus={(e) => autoFocus && e.target.select()} />
       </td>
       <td>
         <SlugInput x={x} />
@@ -192,7 +192,9 @@ function SlugInput({ x }: { x: Parameter }) {
           ? `“${v}” is a reserved word`
           : takenSlugs(project, x.id).has(v)
             ? `“${v}” is already used`
-            : null;
+            : isUnitAtom(v)
+              ? `“${v}” is a unit, so formulas would be ambiguous`
+              : null;
   const shown = focused ? draft : x.slug;
   return (
     <Tip text={focused && err ? err : null}>
@@ -241,13 +243,16 @@ const GROUP_LABEL: Record<RefInfo['group'], string> = {
   component: 'Components',
   power: 'Power budget',
   data: 'Data budget',
+  sim: 'Mission simulation',
   orbit: 'Orbit',
   link: 'Link budgets',
   thermal: 'Thermal',
   lifetime: 'Lifetime',
   deltav: 'Δv budget',
+  payload: 'Imaging payload',
+  adcs: 'Mass & pointing',
 };
-const GROUP_ORDER: RefInfo['group'][] = ['parameter', 'mass', 'power', 'data', 'thermal', 'deltav', 'lifetime', 'orbit', 'link', 'component'];
+const GROUP_ORDER: RefInfo['group'][] = ['parameter', 'mass', 'power', 'data', 'payload', 'sim', 'thermal', 'deltav', 'lifetime', 'orbit', 'link', 'adcs', 'component'];
 
 function ReferenceExplorer({ refs }: { refs: RefInfo[] }) {
   const [open, setOpen] = useState(false);

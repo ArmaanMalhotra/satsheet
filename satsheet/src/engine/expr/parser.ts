@@ -9,7 +9,7 @@
  * Compound units must be written WITHOUT spaces around * and / (`W/m^2`);
  * `2 kg * 3` (with spaces) is multiplication.
  */
-import { DIMLESS, isUnitAtom, parseUnit, UnitError, type Dim } from '../units';
+import { DIMLESS, isUnitAtom, parseUnit, UnitError, unknownUnitMessage, type Dim } from '../units';
 
 export class ExprError extends Error {
   pos: number;
@@ -258,7 +258,7 @@ class Parser {
       return { type: 'num', value: numTok.value!, dim: DIMLESS, raw: numTok.text, unit: '', pos: numTok.pos };
     }
     if (t.type === 'ident' && !isUnitAtom(t.text)) {
-      throw new ExprError(`Unknown unit "${t.text}"`, t.pos);
+      throw new ExprError(unknownUnitMessage(t.text), t.pos);
     }
     this.next();
     let unit = t.text;
@@ -344,15 +344,16 @@ export function parseExpression(src: string): Node {
 
 /** All reference names used in an AST (deduplicated, in order of appearance). */
 export function collectRefs(ast: Node): string[] {
-  const out: string[] = [];
-  const seen = new Set<string>();
+  return [...new Set(refPositions(ast).map((r) => r.name))];
+}
+
+/** Every reference in an AST with its position in the source, in order of appearance. */
+export function refPositions(ast: Node): { name: string; pos: number }[] {
+  const out: { name: string; pos: number }[] = [];
   const walk = (n: Node) => {
     switch (n.type) {
       case 'ref':
-        if (!seen.has(n.name)) {
-          seen.add(n.name);
-          out.push(n.name);
-        }
+        out.push({ name: n.name, pos: n.pos });
         break;
       case 'unary':
         walk(n.arg);

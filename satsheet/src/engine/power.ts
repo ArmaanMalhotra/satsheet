@@ -13,8 +13,9 @@
  *   Available array energy E_av  = Psa·Ts                   (Psa = EOL array output while sunlit)
  *   Energy balance = E_av − E_req ; margin % = balance / E_req × 100
  *   Required sunlit array output (SMAD) = (Ee/Xe + Es/Xd) / Ts
- *   Depth of discharge DoD = Ee / C_battery  (battery-to-load efficiency is not applied
- *   here; use requiredBatteryCapacityWh() for sizing with n).
+ *   Depth of discharge DoD = Ee / (C_battery · n), n = battery-to-load efficiency (the engine passes 0.9 by default).
+ *   DoD counts eclipse energy only; a warning reports a deeper discharge in sunlight. Contact time is the average
+ *   per orbit, so an orbit with a full pass in eclipse discharges more than this.
  */
 import type { Mode, ModePowerEval, PowerBudget } from '../model/types';
 
@@ -205,6 +206,8 @@ export interface PowerInputs {
   modes: Mode[];
   loads: ModeLoad[];
   alloc: Allocation;
+  /** Longest single stretch of ground contact in eclipse (min), for the worst-orbit DoD warning. */
+  longestEclipseContactMin?: number;
   warnings: string[];
 }
 
@@ -241,7 +244,23 @@ export function computePowerBudget(inp: PowerInputs): PowerBudget {
   const available = (Psa * Ts) / 60; // Wh
   const b = balance(Ee, Es, available, Xe, Xd);
   const dodPct = Cn > 0 ? (Ee / Cn) * 100 : Ee > 0 ? Infinity : 0;
-  if (dodPct > inp.maxDodPct + 1e-9) warnings.push(`Scenario depth of discharge ${dodPct.toFixed(1)} % exceeds the ${inp.maxDodPct} % limit.`);
+  if (dodPct === Infinity) warnings.push('The battery has no capacity, so the depth of discharge cannot be worked out.');
+  else if (dodPct > inp.maxDodPct + 1e-9) warnings.push(`Scenario depth of discharge ${dodPct.toFixed(1)} % exceeds the ${inp.maxDodPct} % limit.`);
+  // Contact time is averaged over all orbits, but a real pass falls entirely in one orbit.
+  for (const m of inp.modes) {
+    if (m.duty?.kind !== 'contact' || !(Cn > 0) || !inp.longestEclipseContactMin) continue;
+    const P = loadById.get(m.id)?.loadW ?? 0;
+    const avgMin = inp.alloc.perMode[m.id]?.eclMin ?? 0;
+    const passMin = Math.min(Te, inp.longestEclipseContactMin * Math.min(1, Math.max(0, (m.duty.value ?? 100) / 100)));
+    if (!(Te > avgMin) || !(passMin > avgMin)) continue;
+    const baseW = (EeWmin - P * avgMin) / (Te - avgMin);
+    const worst = ((baseW * (Te - passMin) + P * passMin) / 60 / Cn) * 100;
+    if (worst > dodPct + 1) {
+      warnings.push(
+        `The depth of discharge of ${dodPct.toFixed(1)} % spreads ground contact over all orbits. On an orbit with a full ground pass in eclipse (${passMin.toFixed(1)} min in "${m.name}") it is ${worst.toFixed(1)} %${worst > inp.maxDodPct && dodPct <= inp.maxDodPct ? `, above the ${inp.maxDodPct} % limit` : ''}.`,
+      );
+    }
+  }
   if (b.bal < 0) warnings.push('Nominal scenario is power-negative.');
 
   const perMode: ModePowerEval[] = inp.modes.map((m) => {
@@ -274,6 +293,13 @@ export function computePowerBudget(inp: PowerInputs): PowerBudget {
   });
 
   const profile = buildProfile(inp, Te, Ts);
+  // DoD counts eclipse energy only (SMAD). If the load beats the array in sunlight, the battery goes deeper than that.
+  const deepest = profile.length && Cn > 0 ? 100 - Math.min(...profile.map((x) => x.socPct)) : 0;
+  if (b.bal >= 0 && Number.isFinite(dodPct) && deepest > dodPct + 1) {
+    warnings.push(
+      `The battery also discharges in sunlight, because some modes draw more than the array delivers: it reaches ${deepest.toFixed(1)} % below full, while the depth of discharge of ${dodPct.toFixed(1)} % counts eclipse only. Size the battery for the deeper figure.`,
+    );
+  }
 
   return {
     periodMin: T,
@@ -296,9 +322,22 @@ export function computePowerBudget(inp: PowerInputs): PowerBudget {
       requiredArrayEnergyWh: b.req,
     },
     battery: { capacityWh: C, maxDodPct: inp.maxDodPct },
+    efficiency: { eclipsePath: Xe, daylightPath: Xd, battery: n },
     profile,
     warnings,
   };
+}
+
+/**
+ * Power flowing into (+) or out of (−) the battery, W, counted as load-deliverable energy.
+ *   sun:     surplus S = Psa − P/Xd; S ≥ 0 → battery gains S·Xe; S < 0 → battery delivers −S·Xd
+ *   eclipse: battery delivers P
+ * Shared by the one-orbit profile and the mission simulation (src/sim).
+ */
+export function batteryRateW(loadW: number, sunlit: boolean, arrayW: number, Xe: number, Xd: number): number {
+  if (!sunlit) return -loadW;
+  const S = arrayW - loadW / Xd;
+  return S >= 0 ? S * Xe : S * Xd;
 }
 
 /**
@@ -328,14 +367,8 @@ function buildProfile(inp: PowerInputs, Te: number, Ts: number): PowerBudget['pr
   }
   if (blocks.length === 0 || !(inp.periodMin > 0)) return [];
 
-  const rate = (b: Block): number => {
-    // Wh per minute into the battery
-    if (b.sunlit) {
-      const S = Psa - b.load / Xd;
-      return (S >= 0 ? S * Xe : S * Xd) / 60;
-    }
-    return -b.load / 60;
-  };
+  // Wh per minute into the battery
+  const rate = (b: Block): number => batteryRateW(b.load, b.sunlit, Psa, Xe, Xd) / 60;
   const STEP = 1; // min
   const capOk = C > 0 && Number.isFinite(C);
   let E = capOk ? C : 0;

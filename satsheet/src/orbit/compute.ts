@@ -9,7 +9,7 @@ import { computeTargetAccess } from './targets';
 import type { GroundStation, ImagingTarget, OrbitResults, OrbitSpec, Pass, ShadowModel, StationResults } from '../model/types';
 export { Observer, Propagator } from './propagator';
 import { DEG, R_EARTH_KM, RAD, SATELLITE_JS_VERSION, SEC_PER_DAY } from './constants';
-import { betaAngleDeg, eclipseFractionAnalytic, keplerPeriodSec, raanRateRadPerSec } from './analytic';
+import { argPerigeeRateRadPerSec, betaAngleDeg, eclipseFractionAnalytic, eclipseFractionEccentric, keplerPeriodSec, raanRateRadPerSec } from './analytic';
 import { buildSatellite, type BuiltSatellite } from './elements';
 import { findWindows, goldenMax, sampleTimes, type Window } from './events';
 import { eventKind, shadowG, shadowModelLabel } from './shadow';
@@ -35,6 +35,9 @@ export interface ComputeOrbitOptions {
 }
 
 export const MODEL_ENVELOPE = 'J2 secular RAAN drift + analytic cylindrical eclipse formula (mean altitude)';
+export const MODEL_ENVELOPE_ECCENTRIC = 'J2 secular RAAN and perigee drift + cylindrical eclipse integrated around the ellipse';
+/** Above this eccentricity the circular-orbit eclipse formula is replaced by integration around the ellipse. */
+export const ECCENTRIC_ENVELOPE_MIN_E = 0.01;
 
 /** Time-averaged geocentric radius minus R over one SGP4 orbit from t0 (km). */
 function meanAltitudeOverOrbit(p: Propagator, t0: number, periodSec: number): { mean: number; min: number; max: number } {
@@ -64,12 +67,14 @@ export function mergeIntervals(iv: { start: number; end: number }[]): { start: n
   return out;
 }
 
-/** Maximum gap (s) between consecutive intervals in [t0, t1]. With < 2 intervals, the longest uncovered stretch of the window. */
+/**
+ * Longest stretch (s) of [t0, t1] not covered by any interval, INCLUDING the stretches before the first and after
+ * the last one: they are observed time without contact, so the true gap is at least that long.
+ */
 export function maxGapSec(iv: { start: number; end: number }[], t0: number, t1: number): number {
   const m = mergeIntervals(iv);
   if (m.length === 0) return t1 - t0;
-  if (m.length === 1) return Math.max(m[0].start - t0, t1 - m[0].end);
-  let g = 0;
+  let g = Math.max(m[0].start - t0, t1 - m[m.length - 1].end);
   for (let k = 1; k < m.length; k++) g = Math.max(g, m[k].start - m[k - 1].end);
   return g;
 }
@@ -108,7 +113,9 @@ export function computeOrbitImpl(spec: OrbitSpec, stations: GroundStation[], opt
   // Reported period: Keplerian period at the time-averaged radius. This is the period that makes the
   // closed-form eclipse duration f_e·T agree with numerical SGP4 eclipses to ≲ 1 s (research 06 §A1.3,
   // reproduced in analytic-vs-numerical tests); it differs from the SGP4 nodal period by < 0.1 %.
-  const periodMin = keplerPeriodSec(R_EARTH_KM + alt.mean) / 60;
+  // The time-averaged radius of an ellipse is ⟨r⟩ = (1/2π)∫a(1 − e·cos E)² dE = a(1 + e²/2), so that factor is removed first;
+  // without it a GTO's period came out 40 % too long. For near-circular orbits it is 1 to within 1e-5.
+  const periodMin = keplerPeriodSec((R_EARTH_KM + alt.mean) / (1 + (satrec.ecco * satrec.ecco) / 2)) / 60;
   const aMeanKm = satrec.a * sjsConst.earthRadius; // Brouwer mean semi-major axis (SGP4)
   const perigeeAltitudeKm = aMeanKm * (1 - satrec.ecco) - R_EARTH_KM;
   const apogeeAltitudeKm = aMeanKm * (1 + satrec.ecco) - R_EARTH_KM;
@@ -175,6 +182,8 @@ export function computeOrbitImpl(spec: OrbitSpec, stations: GroundStation[], opt
 
   // --- Long-term envelope ----------------------------------------------------------------
   const samples: OrbitResults['envelope']['samples'] = [];
+  const eccentric = satrec.ecco > ECCENTRIC_ENVELOPE_MIN_E;
+  const argpRate = argPerigeeRateRadPerSec(aMeanKm, satrec.ecco, satrec.inclo);
   if (!opts.skipEnvelope) {
     const nDays = Math.max(1, Math.floor(spec.analysis.missionDays));
     for (let k = 0; k < nDays; k++) {
@@ -182,7 +191,9 @@ export function computeOrbitImpl(spec: OrbitSpec, stations: GroundStation[], opt
       const dt = (jd - sat.epochJd) * SEC_PER_DAY;
       const raan = satrec.nodeo + raanRate * dt;
       const beta = betaAngleDeg(raan, satrec.inclo, sunFn(jd));
-      const fe = eclipseFractionAnalytic(alt.mean, beta);
+      const fe = eccentric
+        ? eclipseFractionEccentric(aMeanKm, satrec.ecco, satrec.inclo, raan, satrec.argpo + argpRate * dt, sunFn(jd))
+        : eclipseFractionAnalytic(alt.mean, beta);
       samples.push({ t: jdToIso(jd), betaDeg: beta, eclipseFraction: fe, eclipseMin: fe * periodMin });
     }
   }
@@ -200,12 +211,12 @@ export function computeOrbitImpl(spec: OrbitSpec, stations: GroundStation[], opt
     betaMaxDeg: betas.length ? Math.max(...betas) : 0,
     noEclipseDays: fes.filter((f) => f === 0).length,
   };
-  if (satrec.ecco > 0.01) {
+  if (eccentric) {
     warnings.push(
-      `Eccentric orbit (e = ${satrec.ecco.toFixed(4)}): the long-term eclipse envelope uses the circular-orbit formula at the mean altitude and is approximate; the numerically propagated eclipse events are exact for the chosen shadow model.`,
+      `Eccentric orbit (e = ${satrec.ecco.toFixed(4)}): eclipse length depends on where perigee lies, so the long-term envelope follows the J2 drift of perigee. Link distance and drag also vary around the orbit; the altitude shown is a time average.`,
     );
   }
-  if (satrec.method === 'd') warnings.push('Deep-space orbit (period ≥ 225 min): SGP4 uses its SDP4 branch; the beta/eclipse envelope formula assumes a near-circular orbit.');
+  if (satrec.method === 'd') warnings.push('Deep-space orbit (period ≥ 225 min): SGP4 uses its SDP4 branch; the long-term envelope ignores lunar and solar perturbations of the orbit plane.');
 
   // --- Ground track (first ~3 orbits, 60 s) ---------------------------------------------------
   const groundTrack: OrbitResults['groundTrack'] = [];
@@ -225,6 +236,7 @@ export function computeOrbitImpl(spec: OrbitSpec, stations: GroundStation[], opt
   const days = spec.analysis.durationDays;
   const stationResults: StationResults[] = [];
   const dataIntervals: { start: number; end: number }[] = [];
+  let longestEclipseContactSec = 0;
   const vs = new Float64Array(n);
   for (const st of stations) {
     const obs = new Observer(st.latDeg, st.lonDeg, st.altM ?? 0);
@@ -261,7 +273,10 @@ export function computeOrbitImpl(spec: OrbitSpec, stations: GroundStation[], opt
     if (wins.some((w) => w.startClipped || w.endClipped)) {
       warnings.push(`Station "${st.name}": a pass is cut by the analysis window edge (counted with its partial duration).`);
     }
-    if (st.useForData !== false) dataIntervals.push(...wins);
+    if (st.useForData !== false) {
+      dataIntervals.push(...wins);
+      for (const w of wins) longestEclipseContactSec = Math.max(longestEclipseContactSec, overlapSec(w.start, w.end, eclWins));
+    }
     if (!(st.latDeg >= -90 && st.latDeg <= 90) || !(st.lonDeg >= -180 && st.lonDeg <= 360)) {
       warnings.push(`Station "${st.name}" has an invalid latitude/longitude.`);
     }
@@ -284,7 +299,7 @@ export function computeOrbitImpl(spec: OrbitSpec, stations: GroundStation[], opt
     shadowModelLabel(model),
     `spherical Earth R=${R_EARTH_KM} km`,
     'analytic Sun (USNO, mean equinox of date ≈ TEME)',
-    `${MODEL_ENVELOPE}`,
+    eccentric ? MODEL_ENVELOPE_ECCENTRIC : MODEL_ENVELOPE,
     'geometric elevation (no refraction), GMST IAU-82, UT1=UTC',
   ].join(' · ');
 
@@ -303,7 +318,9 @@ export function computeOrbitImpl(spec: OrbitSpec, stations: GroundStation[], opt
     eclipseEvents,
     groundTrack,
     stations: stationResults,
+    window: { startUtc: spec.analysis.startUtc, durationDays: days },
     contactMinPerDay: contactTotal / 60 / days,
+    longestEclipseContactMin: longestEclipseContactSec / 60,
     passesPerDay: merged.length / days,
     maxGapHours: maxGapSec(merged, 0, T) / 3600,
     ...(targets ? { targets } : {}),

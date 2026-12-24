@@ -4,7 +4,7 @@
  * re-runs the orbit worker and calls evaluateProject itself (it can reuse setVariable).
  */
 import type { Evaluation, ExternalInputs, Project, TradeStudy, TradeStudyResult } from '../model/types';
-import { evaluateProjectWithContext } from './evaluate';
+import { evaluateProjectWithContext, nameList } from './evaluate';
 import { parseExpression } from './expr';
 import { dimEq, formatNumber, parseUnit, unitStringOf, type Dim } from './units';
 
@@ -99,7 +99,9 @@ export function setVariable(project: Project, variable: TradeVariable, lit: stri
   return p;
 }
 
-function counts(ev: Evaluation, only?: Set<string>) {
+function counts(project: Project, ev: Evaluation, only?: Set<string>) {
+  const checked = new Set(project.requirements.filter((r) => r.check).map((r) => r.id));
+  let open = 0;
   let pass = 0;
   let warn = 0;
   let fail = 0;
@@ -108,9 +110,15 @@ function counts(ev: Evaluation, only?: Set<string>) {
     if (r.status === 'pass') pass++;
     else if (r.status === 'warn') warn++;
     else if (r.status === 'fail' || r.status === 'error') fail++;
+    else if (checked.has(id)) open++;
   }
-  return { pass, warn, fail };
+  return { pass, warn, fail, open };
 }
+
+/** A check without a final result is not a pass, so its point is not feasible. */
+export const isFeasible = (p: { fail: number; open?: number }) => p.fail === 0 && !p.open;
+/** Why no value can be feasible while parts have no mass. */
+const openReason = (ev?: Evaluation) => (ev?.mass.missing?.length ? `Some checks have no final result, because no mass is entered for ${nameList(ev.mass.missing)}` : 'Some checks have no result');
 
 export interface TradeResultExt extends TradeStudyResult {
   warnings: string[];
@@ -171,12 +179,17 @@ export function runTradeStudy(project: Project, ext: ExternalInputs, study: Trad
         warnOnce(`Output "${o}": ${e instanceof Error ? e.message : String(e)}`);
       }
     }
-    const c = counts(evaluation);
-    res.points.push({ input: x, inputUnit: unit, outputs, ...c });
-    if (c.fail === 0) {
+    const { open, ...c } = counts(p, evaluation);
+    res.points.push({ input: x, inputUnit: unit, outputs, ...c, ...(open ? { open } : {}) });
+    if (open && !c.fail) warnOnce(`${openReason(evaluation)}. Those points do not count as feasible.`);
+    if (isFeasible({ ...c, open })) {
       feasibleMin = feasibleMin === undefined ? x : Math.min(feasibleMin, x);
       feasibleMax = feasibleMax === undefined ? x : Math.max(feasibleMax, x);
     }
+  }
+  const okRun = res.points.map(isFeasible);
+  if (okRun.slice(okRun.indexOf(true), okRun.lastIndexOf(true) + 1).includes(false)) {
+    warnOnce('The feasible values are not one continuous range: requirements are not met at some points between the smallest and largest feasible value.');
   }
   if (feasibleMin !== undefined) res.feasibleMin = feasibleMin;
   if (feasibleMax !== undefined) res.feasibleMax = feasibleMax;
@@ -204,10 +217,16 @@ export interface SolveResult {
   evaluation?: Evaluation;
 }
 
+/** Points checked across the range before bisecting (both ends included). */
+const SCAN_POINTS = 24;
+
 /**
- * Bisection for the smallest (or largest) value of `variable` within `range` for which all
- * checked requirements pass (pass or warn), or only the given requirement(s).
- * Assumes feasibility changes once over the range (monotonic); this is checked at the ends.
+ * Smallest (or largest) value of `variable` within `range` for which all checked requirements pass
+ * (pass or warn), or only the given requirement(s).
+ * Requirements often pull in opposite directions (a bigger battery fixes DoD but breaks the mass limit), so
+ * feasibility is NOT assumed to be monotonic: the range is scanned at SCAN_POINTS values, then the edge of the
+ * first feasible stretch is refined by bisection. A feasible stretch narrower than one scan step can be missed;
+ * the "not feasible" message says how many values were checked.
  */
 export function solveMinimum(
   project: Project,
@@ -234,32 +253,47 @@ export function solveMinimum(
   if (only) for (const id of only) if (!project.requirements.some((r) => r.id === id)) return { feasible: false, unit, iterations: 0, message: `Unknown requirement "${id}"` };
 
   let iterations = 0;
+  let onlyOpen = false; // some value fails nothing, but has checks without a result
   const test = (x: number): { ok: boolean; ev: Evaluation } => {
     iterations++;
     const p = setVariable(project, variable, literal(x, unit));
     const { evaluation } = evaluateProjectWithContext(p, ext);
-    const c = counts(evaluation, only);
-    const checked = c.pass + c.warn + c.fail;
-    return { ok: checked > 0 && c.fail === 0, ev: evaluation };
+    const c = counts(p, evaluation, only);
+    if (c.open && !c.fail) onlyOpen = true;
+    return { ok: c.pass + c.warn > 0 && isFeasible(c), ev: evaluation };
   };
   const dir = opts.direction ?? 'min';
-  // a = end expected infeasible, b = end expected feasible
-  let a = dir === 'min' ? from.value : toVal;
-  let b = dir === 'min' ? toVal : from.value;
-  let fb: { ok: boolean; ev: Evaluation };
-  try {
-    fb = test(b);
-  } catch (e) {
-    return { feasible: false, unit, iterations, message: e instanceof Error ? e.message : String(e) };
+  // Scan from the preferred end of the range towards the other one.
+  const start = dir === 'min' ? from.value : toVal;
+  const end = dir === 'min' ? toVal : from.value;
+  const at = (k: number) => (k === SCAN_POINTS - 1 ? end : start + ((end - start) * k) / (SCAN_POINTS - 1));
+  let first = -1;
+  let best: { ok: boolean; ev: Evaluation } | undefined;
+  let last: { ok: boolean; ev: Evaluation } | undefined;
+  let failsAgain: number | undefined;
+  for (let k = 0; k < SCAN_POINTS; k++) {
+    try {
+      last = test(at(k));
+    } catch (e) {
+      return { feasible: false, unit, iterations, message: e instanceof Error ? e.message : String(e) };
+    }
+    if (last.ok && first < 0) {
+      first = k;
+      best = last;
+    } else if (!last.ok && first >= 0) {
+      failsAgain = at(k);
+      break;
+    }
   }
-  if (!fb.ok) {
-    return { feasible: false, unit, iterations, message: `Not feasible anywhere in the range: requirements still fail at ${literal(b, unit)}.`, evaluation: fb.ev };
+  if (first < 0 || !best) {
+    return { feasible: false, unit, iterations, message: onlyOpen ? `No value can be confirmed. ${openReason(last?.ev)}.` : `No feasible value found in the range: requirements are not met at any of the ${SCAN_POINTS} values checked from ${literal(from.value, unit)} to ${literal(toVal, unit)}.`, evaluation: last?.ev };
   }
-  const fa = test(a);
-  if (fa.ok) return { feasible: true, value: a, unit, literal: literal(a, unit), iterations, message: `Already feasible at ${literal(a, unit)} (the range end).`, evaluation: fa.ev };
+  const again = failsAgain === undefined ? '' : ` Requirements fail again ${dir === 'min' ? 'above' : 'below'} it (they do at ${literal(Number(failsAgain.toPrecision(4)), unit)}), so do not oversize without checking.`;
+  if (first === 0) return { feasible: true, value: start, unit, literal: literal(start, unit), iterations, message: `Already feasible at ${literal(start, unit)} (the range end).${again}`, evaluation: best.ev };
+  let a = at(first - 1);
+  let b = at(first);
   const tol = opts.tolerance ?? 1e-4;
-  const maxIt = opts.maxIterations ?? 60;
-  let best = fb;
+  const maxIt = iterations + (opts.maxIterations ?? 60);
   while (iterations < maxIt && Math.abs(b - a) > tol * Math.max(Math.abs(a), Math.abs(b), 1e-12)) {
     const m = (a + b) / 2;
     const fm = test(m);
@@ -274,7 +308,7 @@ export function solveMinimum(
     unit,
     literal: literal(b, unit),
     iterations,
-    message: `${dir === 'min' ? 'Smallest' : 'Largest'} feasible value ≈ ${literal(Number(b.toPrecision(4)), unit)} (bisection, ${iterations} evaluations).`,
+    message: `${dir === 'min' ? 'Smallest' : 'Largest'} feasible value ≈ ${literal(Number(b.toPrecision(4)), unit)} (scan and bisection, ${iterations} evaluations).${again}`,
     evaluation: best.ev,
   };
 }

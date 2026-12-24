@@ -63,3 +63,6 @@
 .line-items tr.margin-row.st-warn td { background: var(--warn-soft); color: var(--warn); }
 .line-items tr.margin-row.st-fail td, .line-items tr.margin-row.st-error td { background: var(--fail-soft); color: var(--fail); }
 .line-items tbody tr.subtotal:hover td { background: var(--bg-active); }
+
+/* Preset menu: two lines per item */
+.links-page .menu-item { height: auto; padding-top: 6px; padding-bottom: 6px; text-align: left; line-height: 1.35; }

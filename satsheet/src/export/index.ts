@@ -9,8 +9,9 @@
  * import() so they are code-split out of the main bundle.
  */
 import type { ReportContext } from '../model/types';
-import { renderComparisonPdf, renderPdf } from './pdf';
-import { renderComparisonWorkbook, renderWorkbook, XLSX_MIME } from './xlsx';
+import { renderComparisonPdf, renderModelPdf, renderPdf } from './pdf';
+import type { ReportModel } from './report-model';
+import { renderComparisonWorkbook, renderModelWorkbook, renderWorkbook, XLSX_MIME } from './xlsx';
 
 /** XLSX workbook: Summary, Mass, Power by mode, Power balance, Data, [Thermal], Orbit, Passes, [Imaging targets, Lifetime, Delta-v], Link budgets, [Trade studies, Changes], Requirements, Parameters, Provenance, [Verification]. */
 export async function exportWorkbook(ctx: ReportContext): Promise<Blob> {
@@ -37,6 +38,11 @@ export async function exportComparisonPdf(ctx: ReportContext): Promise<Blob> {
 export async function exportComparisonXlsx(ctx: ReportContext): Promise<Blob> {
   const bytes = await renderComparisonWorkbook(ctx);
   return new Blob([bytes], { type: XLSX_MIME });
+}
+
+/** Stand-alone report model (licensing annex) as a PDF or XLSX Blob. */
+export async function exportModel(kind: 'pdf' | 'xlsx', model: ReportModel, kicker: string): Promise<Blob> {
+  return kind === 'pdf' ? new Blob([await renderModelPdf(model, kicker)], { type: 'application/pdf' }) : new Blob([await renderModelWorkbook(model)], { type: XLSX_MIME });
 }
 
 export { suggestFilename } from './format';

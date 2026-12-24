@@ -5,6 +5,7 @@
  */
 import { useMemo, useState } from 'react';
 import type { TradeStudyResult } from '../../model/types';
+import { isFeasible } from '../../engine';
 import { useWidth } from './BetaEclipseChart';
 import { fmtNum, fmtQ, toDisplay } from '../lib/format';
 
@@ -90,7 +91,7 @@ export function TradeChart({ result, series, inputLabel, inputUnit, currentInput
   // feasible runs (contiguous points with no failing requirement) → shaded spans between midpoints
   const spans: { x0: number; x1: number }[] = [];
   for (let i = 0; i < pts.length; i++) {
-    if (pts[i].fail !== 0) continue;
+    if (!isFeasible(pts[i])) continue;
     const left = i === 0 ? x(pts[0].input) : (x(pts[i - 1].input) + x(pts[i].input)) / 2;
     const right = i === pts.length - 1 ? x(pts[i].input) : (x(pts[i].input) + x(pts[i + 1].input)) / 2;
     const last = spans[spans.length - 1];
@@ -152,7 +153,7 @@ export function TradeChart({ result, series, inputLabel, inputUnit, currentInput
               </text>
               <path d={d} className="tc-line" />
               {vals.map((v, i) =>
-                v === null || !Number.isFinite(v) ? null : pts[i].fail > 0 ? (
+                v === null || !Number.isFinite(v) ? null : !isFeasible(pts[i]) ? (
                   <circle key={i} cx={x(pts[i].input)} cy={y(v)} r={3.2} className="tc-pt-bad" />
                 ) : (
                   <circle key={i} cx={x(pts[i].input)} cy={y(v)} r={2.6} className="tc-pt" />
@@ -205,9 +206,9 @@ export function TradeChart({ result, series, inputLabel, inputUnit, currentInput
               <span className="num">{hp.outputs[s.ref] === undefined ? '—' : fmtQ(hp.outputs[s.ref], s.unit, s.displayUnit)}</span>
             </div>
           ))}
-          <div className={`tc-tip-status ${hp.fail ? 'bad' : 'ok'}`}>
-            {hp.fail ? '✗ ' : '✓ '}
-            {hp.pass} pass · {hp.warn} warn · {hp.fail} fail
+          <div className={`tc-tip-status ${isFeasible(hp) ? 'ok' : 'bad'}`}>
+            {isFeasible(hp) ? '✓ ' : '✗ '}
+            {hp.pass} pass · {hp.warn} warn · {hp.fail} fail{hp.open ? ` · ${hp.open} open` : ''}
           </div>
         </div>
       )}

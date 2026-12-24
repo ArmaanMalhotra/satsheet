@@ -149,6 +149,14 @@ describe('report model shaping', () => {
     expect(s.left).toBeCloseTo(2, 12);
     expect(s.right).toBe(0);
   });
+  it('requirementSides prints ratios and decibels in the unit the check is written in', () => {
+    const dod = requirementSides({ requirementId: 'x', status: 'fail', left: 0.35, right: 0.3, unit: '', displayUnit: '%', renderedText: '' });
+    expect(dod).toMatchObject({ unit: '%', decimals: 1 });
+    expect(dod.left).toBeCloseTo(35, 9);
+    expect(dod.right).toBeCloseTo(30, 9);
+    const link = requirementSides({ requirementId: 'x', status: 'fail', left: 0.0749, right: 3, unit: '', displayUnit: 'dB', renderedText: '' });
+    expect(link).toMatchObject({ left: 0.0749, right: 3, unit: 'dB' });
+  });
   it('links: summary + one line-item table per link, margin cell coloured', () => {
     const sec = buildLinks(ctx);
     expect(sec.tables).toHaveLength(1 + ctx.links.length);
@@ -270,5 +278,19 @@ describe('PDF structure (PDR/CDR pack)', () => {
     expect(issues.rows[0][1].v).toContain('DAT-001');
     expect(issues.rows.some((r) => r[0].v === 'Model' && r[2].status === 'error')).toBe(true);
     expect(issues.rows.some((r) => r[0].v === 'Power')).toBe(true);
+  });
+});
+
+describe('a value that could not be read', () => {
+  it('is never reported as a passing budget', () => {
+    const ctx = makeFixtureContext();
+    ctx.evaluation = structuredClone(ctx.evaluation);
+    ctx.evaluation.power.warnings.unshift('Error: Load in mode "Safe" is incomplete: Radio: Unknown unit "watts"');
+    ctx.evaluation.data.warnings.unshift('Error: Data rate in mode "Safe" is incomplete: Camera: Unknown unit "megabits"');
+    const byId = new Map(buildReportModel(ctx).kpis.map((k) => [k.id, k]));
+    for (const id of ['power_margin', 'dod', 'data_margin']) {
+      expect(byId.get(id)?.status, id).toBe('error');
+      expect(byId.get(id)?.detail, id).toMatch(/Incomplete/);
+    }
   });
 });

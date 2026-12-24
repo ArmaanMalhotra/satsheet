@@ -43,7 +43,7 @@ describe('samples', () => {
       });
       test('stable ids and fixed timestamps', () => {
         expect(p.createdAt).toBe('2027-01-15T00:00:00Z');
-        expect(p.orbit.analysis).toMatchObject({ startUtc: '2027-01-15T00:00:00Z', durationDays: 7, missionDays: 365, shadowModel: 'conical-umbra' });
+        expect(p.orbit.analysis).toMatchObject({ startUtc: '2027-01-15T00:00:00Z', durationDays: 7, missionDays: { 'demo-3u': 730, 'demo-6u-eo': 1095 }[s.id as string] ?? 365, shadowModel: 'conical-umbra' });
         expect(p.components.filter((c) => c.parentId === null)).toHaveLength(1);
         expect(new Set(p.components.map((c) => c.id)).size).toBe(p.components.length);
       });

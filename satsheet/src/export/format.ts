@@ -53,6 +53,8 @@ export function toDisplay(si: number, siUnit: string | undefined): DisplayValue 
       if (a >= 1e3) return { value: si / 1e3, unit: 'kbit', decimals: 1 };
       return { value: si, unit: 'bit', decimals: 0 };
     case 'm':
+      if (a !== 0 && a < 1e-3) return { value: si * 1e6, unit: '\u00b5m', decimals: 2 };
+      if (a !== 0 && a < 0.1) return { value: si * 1e3, unit: 'mm', decimals: 2 };
       return a >= 1000 ? { value: si / 1000, unit: 'km', decimals: 1 } : { value: si, unit: 'm', decimals: 3 };
     case 's':
       if (a >= 86400) return { value: si / 86400, unit: 'd', decimals: 2 };
@@ -120,6 +122,8 @@ export function hexToRgb(hex: string): [number, number, number] {
  */
 export function pdfSafe(s: string): string {
   return s
+    .replace(/\u0394\u03bb/g, 'delta-lambda')
+    .replace(/[\u2070\u00b9\u00b2\u00b3\u2074-\u2079\u207a\u207b]+/g, (c) => (/^[\u00b2\u00b3]$/.test(c) ? c : `^${c.normalize('NFKC')}`)) // 10⁻⁶ → 10^-6; Latin-1 has ² and ³
     .replace(/[\u2212\u2013\u2014]/g, '-')
     .replace(/\u2264/g, '<=')
     .replace(/\u2265/g, '>=')
@@ -129,10 +133,22 @@ export function pdfSafe(s: string): string {
     .replace(/[\u201c\u201d]/g, '"')
     .replace(/\u2026/g, '...')
     .replace(/\u03c0/g, 'pi')
+    .replace(/\u03b1/g, 'alpha')
+    .replace(/\u03c3/g, 'sigma')
+    .replace(/\u03b8/g, 'theta')
+    .replace(/\u03c1/g, 'rho')
+    .replace(/\u03bc/g, '\u00b5')
+    .replace(/\u03c6/g, 'phi')
+    .replace(/\u03c9/g, 'omega')
+    .replace(/\u03a9/g, 'Omega')
+    .replace(/\u2211|\u03a3/g, 'Sum ')
+    .replace(/[\u2080-\u2089]/g, (c) => c.normalize('NFKC'))
     .replace(/\u03b5/g, 'e')
     .replace(/\u03bb/g, 'lambda')
     .replace(/\u03b7/g, 'eta')
     .replace(/\u03b2/g, 'beta')
+    .replace(/\u03c4/g, 'tau')
+    .replace(/\u221a/g, 'sqrt')
     .replace(/\u0394v/g, 'delta-v')
     .replace(/\u0394/g, 'Delta')
     .replace(/\u2192/g, '->')

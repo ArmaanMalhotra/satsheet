@@ -8,20 +8,26 @@ export type PageId =
   | 'orbit'
   | 'links'
   | 'data'
+  | 'sim'
+  | 'payload'
   | 'requirements'
   | 'parameters'
   | 'validation'
   | 'export'
   | 'thermal'
   | 'propulsion'
+  | 'launch'
+  | 'massprops'
   | 'baselines'
   | 'trades'
+  | 'constellation'
   | 'catalog'
-  | 'import';
+  | 'import'
+  | 'licensing';
 
 export const PAGE_IDS: PageId[] = [
-  'overview', 'tree', 'power', 'orbit', 'links', 'data', 'thermal', 'propulsion',
-  'requirements', 'parameters', 'validation', 'baselines', 'trades', 'catalog', 'import', 'export',
+  'overview', 'tree', 'power', 'orbit', 'links', 'data', 'payload', 'sim', 'thermal', 'propulsion', 'massprops',
+  'requirements', 'launch', 'licensing', 'parameters', 'validation', 'baselines', 'trades', 'constellation', 'catalog', 'import', 'export',
 ];
 
 function pageFromHash(): PageId {
@@ -111,7 +117,7 @@ export const useUi = create<UiState>((set, get) => ({
   toast: (text, kind = 'info') => {
     const id = toastSeq++;
     set({ toasts: [...get().toasts, { id, text, kind }] });
-    setTimeout(() => set({ toasts: get().toasts.filter((t) => t.id !== id) }), 3200);
+    setTimeout(() => set({ toasts: get().toasts.filter((t) => t.id !== id) }), kind === 'error' ? 10_000 : text.length > 60 ? 6000 : 3200); // long enough to read
   },
   setShowDataColumns: (v) => {
     lsSet('satsheet.showData', v ? '1' : '0');

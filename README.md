@@ -6,7 +6,7 @@ What else changes when a satellite gets a heavier battery? Satsheet connects the
 
 ## Try a design change
 
-1. In the 3U demo, choose **Fit a 2 kg battery**. The mass including margins rises from **3.662 kg** to **5.893 kg**, exceeding the 4 kg launch limit in **SYS-001**.
+1. In the 3U demo, choose **Fit a 2 kg battery**. The mass including margins rises from **3.662 kg** to **5.893 kg**, exceeding the example 4 kg launch-agreement limit in **SYS-001**.
 2. Choose **Restore 310 g battery** and compare the margin. Both changes use the same calculation engine as a manual edit.
 3. Open **Trade studies** to explore the battery capacity needed to satisfy the requirements.
 

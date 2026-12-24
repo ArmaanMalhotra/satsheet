@@ -16,6 +16,7 @@ Research lives in ../research/ (read RESEARCH_REPORT.md and 06_maths_validation_
 - `src/engine/` — units, expression parser, dependency graph, roll-ups, margins, power/data budgets, requirement checks. Pure TS.
 - `src/orbit/` — SGP4 (satellite.js), Sun, eclipse, beta envelope, passes, CelesTrak fetch. Pure TS.
 - `src/link/` — RF link budget. Pure TS.
+- `src/sim/` — time-domain battery and storage simulation over the analysis window (`docs/SIMULATION.md`). Pure TS.
 - `src/export/` — XLSX and PDF from ReportContext.
 - `src/ui/`, `src/main.tsx` — React app; never does maths itself, only calls the modules above.
 - `src/samples/` — demo projects.

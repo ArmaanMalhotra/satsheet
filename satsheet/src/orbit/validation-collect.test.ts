@@ -8,6 +8,8 @@ import type { GoldenResult } from '../model/types';
 import { runOrbitGoldenCases, runMissionGoldenCases } from './index';
 import { runEngineGoldenCases } from '../engine/index';
 import { runLinkGoldenCases } from '../link/index';
+import { runPayloadGoldenCases } from '../payload/index';
+import { runAdcsGoldenCases } from '../adcs/golden';
 
 const OUT = process.env.SATSHEET_VALIDATION_OUT;
 
@@ -16,7 +18,9 @@ it.skipIf(!OUT)('collect golden cases for docs/VALIDATION.md', () => {
     engine: runEngineGoldenCases,
     orbit: runOrbitGoldenCases,
     link: runLinkGoldenCases,
+    payload: runPayloadGoldenCases,
     missions: runMissionGoldenCases,
+    adcs: runAdcsGoldenCases,
   };
   const out: Record<string, { cases: GoldenResult[]; error?: string; ms: number }> = {};
   for (const [k, fn] of Object.entries(areas)) {

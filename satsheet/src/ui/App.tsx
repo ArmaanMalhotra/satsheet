@@ -2,10 +2,11 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import {
   LayoutDashboard, Network, Zap, Orbit, Radio, Database, ListChecks, Variable, ShieldCheck, Download,
   Undo2, Redo2, FolderOpen, Save, FilePlus2, FileSpreadsheet, FileText, Moon, Sun, Satellite, ChevronDown, Sparkles, Cloud, CloudOff, Scale,
-  ThermometerSun, Rocket, GitBranch, SlidersHorizontal, Package, FileUp, Keyboard,
+  ThermometerSun, Rocket, GitBranch, SlidersHorizontal, Package, FileUp, Keyboard, Activity, ClipboardCheck, Camera, Crosshair,
 } from './components/icons';
 import { HelpOverlay, PageHelpButton } from './components/Help';
 import { WelcomePanel } from './components/Welcome';
+import { RecentProjectsMenu, StorageNotice } from './components/RecentProjects';
 import { useProjectStore } from './state/store';
 import { useUi, type PageId } from './state/ui';
 import { DerivedProvider, useDerived } from './state/derived';
@@ -23,14 +24,20 @@ const ModesPowerPage = lazy(() => import('./pages/ModesPower').then((m) => ({ de
 const OrbitPage = lazy(() => import('./pages/OrbitPage').then((m) => ({ default: m.OrbitPage })));
 const LinksPage = lazy(() => import('./pages/Links').then((m) => ({ default: m.LinksPage })));
 const DataPage = lazy(() => import('./pages/DataBudget').then((m) => ({ default: m.DataPage })));
+const MissionSimPage = lazy(() => import('./pages/MissionSim').then((m) => ({ default: m.MissionSimPage })));
 const RequirementsPage = lazy(() => import('./pages/Requirements').then((m) => ({ default: m.RequirementsPage })));
 const ParametersPage = lazy(() => import('./pages/Parameters').then((m) => ({ default: m.ParametersPage })));
 const ValidationPage = lazy(() => import('./pages/Validation').then((m) => ({ default: m.ValidationPage })));
 const ExportPage = lazy(() => import('./pages/ExportPage').then((m) => ({ default: m.ExportPage })));
+const PayloadPage = lazy(() => import('./pages/Payload').then((m) => ({ default: m.PayloadPage })));
 const ThermalPage = lazy(() => import('./pages/Thermal').then((m) => ({ default: m.ThermalPage })));
 const PropulsionPage = lazy(() => import('./pages/Propulsion').then((m) => ({ default: m.PropulsionPage })));
+const LaunchPage = lazy(() => import('./pages/Launch').then((m) => ({ default: m.LaunchPage })));
+const LicensingPage = lazy(() => import('./pages/Licensing').then((m) => ({ default: m.LicensingPage })));
+const MassPropsPage = lazy(() => import('./pages/MassProps').then((m) => ({ default: m.MassPropsPage })));
 const BaselinesPage = lazy(() => import('./pages/Baselines').then((m) => ({ default: m.BaselinesPage })));
 const TradesPage = lazy(() => import('./pages/Trades').then((m) => ({ default: m.TradesPage })));
+const ConstellationPage = lazy(() => import('./pages/Constellation').then((m) => ({ default: m.ConstellationPage })));
 const CatalogPage = lazy(() => import('./pages/Catalog').then((m) => ({ default: m.CatalogPage })));
 const ImportPage = lazy(() => import('./pages/Import').then((m) => ({ default: m.ImportPage })));
 
@@ -41,13 +48,19 @@ const NAV: { id: PageId; label: string; icon: typeof LayoutDashboard; section?: 
   { id: 'orbit', label: 'Orbit', icon: Orbit },
   { id: 'links', label: 'Link budget', icon: Radio },
   { id: 'data', label: 'Data budget', icon: Database },
+  { id: 'sim', label: 'Mission simulation', icon: Activity },
+  { id: 'payload', label: 'Imaging payload', icon: Camera },
   { id: 'thermal', label: 'Thermal', icon: ThermometerSun },
   { id: 'propulsion', label: 'Propulsion & lifetime', icon: Rocket },
+  { id: 'massprops', label: 'Mass & pointing', icon: Crosshair },
   { id: 'requirements', label: 'Requirements', icon: ListChecks, section: 'Verify' },
+  { id: 'launch', label: 'Launch compliance', icon: ClipboardCheck },
+  { id: 'licensing', label: 'Licensing & debris', icon: Scale },
   { id: 'parameters', label: 'Parameters', icon: Variable },
   { id: 'validation', label: 'Validation', icon: ShieldCheck },
   { id: 'baselines', label: 'Baselines', icon: GitBranch, section: 'Decide' },
   { id: 'trades', label: 'Trade studies', icon: SlidersHorizontal },
+  { id: 'constellation', label: 'Constellation', icon: Satellite },
   { id: 'catalog', label: 'Catalogue', icon: Package, section: 'Library' },
   { id: 'import', label: 'Import Excel/CSV', icon: FileUp },
   { id: 'export', label: 'Export', icon: Download, section: 'Share' },
@@ -65,6 +78,7 @@ export function App() {
         <Sidebar />
         <Topbar />
         <main className="main" id="main">
+          <StorageNotice />
           <Banner />
           <PageHost />
         </main>
@@ -89,14 +103,20 @@ function PageHost() {
         {page === 'orbit' && <OrbitPage />}
         {page === 'links' && <LinksPage />}
         {page === 'data' && <DataPage />}
+        {page === 'sim' && <MissionSimPage />}
         {page === 'requirements' && <RequirementsPage />}
         {page === 'parameters' && <ParametersPage />}
         {page === 'validation' && <ValidationPage />}
         {page === 'export' && <ExportPage />}
+        {page === 'payload' && <PayloadPage />}
         {page === 'thermal' && <ThermalPage />}
         {page === 'propulsion' && <PropulsionPage />}
+        {page === 'launch' && <LaunchPage />}
+        {page === 'licensing' && <LicensingPage />}
+        {page === 'massprops' && <MassPropsPage />}
         {page === 'baselines' && <BaselinesPage />}
         {page === 'trades' && <TradesPage />}
+        {page === 'constellation' && <ConstellationPage />}
         {page === 'catalog' && <CatalogPage />}
         {page === 'import' && <ImportPage />}
       </Suspense>
@@ -189,7 +209,20 @@ function Topbar() {
   const redo = useProjectStore((s) => s.redo);
   const theme = useUi((s) => s.theme);
   const toggleTheme = useUi((s) => s.toggleTheme);
-  const { project, evaluation, orbit, links } = useDerived();
+  const { project, evaluation, orbit, links, orbitStatus, ext } = useDerived();
+  // A pack must not carry missing or outdated contact data: when the orbit is still running, export once it is done.
+  const [waiting, setWaiting] = useState<'xlsx' | 'pdf' | null>(null);
+  const exportAs = (kind: 'xlsx' | 'pdf') => {
+    if (orbitStatus === 'computing') {
+      setWaiting(kind);
+      useUi.getState().toast('The export starts when the orbit is computed.');
+    } else if (evaluation) void exportReport(kind, { project, evaluation, orbit, links, ext });
+  };
+  useEffect(() => {
+    if (!waiting || orbitStatus === 'computing' || !evaluation) return;
+    setWaiting(null);
+    void exportReport(waiting, { project, evaluation, orbit, links, ext });
+  }, [waiting, orbitStatus, project, evaluation, orbit, links, ext]);
   const [draft, setDraft] = useState(name);
   useEffect(() => setDraft(name), [name]);
   const samples = listSamples();
@@ -242,6 +275,7 @@ function Topbar() {
             <MenuItem icon={<FilePlus2 size={14} />} onClick={() => (close(), newBlank())} testId="menu-new-blank">
               New blank project
             </MenuItem>
+            <RecentProjectsMenu close={close} />
             {samples.length > 0 && <div className="menu-label">New from sample</div>}
             {samples.map((s) => (
               <MenuItem key={s.id} icon={<Sparkles size={14} />} onClick={() => (close(), newFromSample(s.id))} testId={`menu-sample-${s.id}`}>
@@ -267,7 +301,7 @@ function Topbar() {
               icon={<FileSpreadsheet size={14} />}
               onClick={() => {
                 close();
-                if (evaluation) exportReport('xlsx', { project, evaluation, orbit, links });
+                exportAs('xlsx');
               }}
             >
               Excel workbook (.xlsx)
@@ -276,7 +310,7 @@ function Topbar() {
               icon={<FileText size={14} />}
               onClick={() => {
                 close();
-                if (evaluation) exportReport('pdf', { project, evaluation, orbit, links });
+                exportAs('pdf');
               }}
             >
               PDF design-review pack
@@ -302,15 +336,16 @@ function Topbar() {
 function SaveState() {
   const savedAt = useProjectStore((s) => s.savedAt);
   const dirty = useProjectStore((s) => s.dirty);
+  const saveError = useProjectStore((s) => s.saveError);
   const [, tick] = useState(0);
   useEffect(() => {
     const t = setInterval(() => tick((x) => x + 1), 15000);
     return () => clearInterval(t);
   }, []);
   return (
-    <span className="save-state" data-testid="save-state" title="Your project is autosaved in this browser (localStorage). Use File → Save to keep a copy.">
+    <span className={`save-state ${saveError ? 'txt-fail' : ''}`} data-testid="save-state" title="Your project is autosaved in this browser (localStorage). Use File → Save to keep a copy.">
       {dirty ? <CloudOff size={13} /> : <Cloud size={13} />}
-      {dirty ? 'Saving…' : savedAt ? `Saved in browser · ${timeAgo(savedAt)}` : 'Not saved yet'}
+      {saveError ? 'Not saved' : dirty ? 'Saving…' : savedAt ? `Saved in browser · ${timeAgo(savedAt)}` : 'Not saved yet'}
     </span>
   );
 }

@@ -116,10 +116,11 @@ function fmtUnit(n: number, unit: string): string {
 /* ------------------------------------------------------------------ */
 
 const UNIT_ALIASES: Record<string, string> = {
-  g: 'g', gr: 'g', grs: 'g', gram: 'g', grams: 'g', gramm: 'g',
+  g: 'g', gm: 'g', gms: 'g', gr: 'g', grs: 'g', gram: 'g', grams: 'g', gramm: 'g',
   kg: 'kg', kgs: 'kg', kilo: 'kg', kilos: 'kg', kilogram: 'kg', kilograms: 'kg',
   mg: 'mg', milligram: 'mg', milligrams: 'mg',
   lb: 'lb', lbs: 'lb', pound: 'lb', pounds: 'lb',
+  oz: 'oz', ozs: 'oz', ounce: 'oz', ounces: 'oz',
   w: 'W', watt: 'W', watts: 'W',
   mw: 'mW', milliwatt: 'mW', milliwatts: 'mW',
   kw: 'kW', kilowatt: 'kW', kilowatts: 'kW',
@@ -152,6 +153,10 @@ function resolveUnit(text: string): ResolvedUnit | null {
   const lower = t.toLowerCase();
   // Data rates are never milli-bits: "mbps"/"mb/s" mean megabit.
   if (/^m(b|bit|bits|bps)(\/s(ec)?|ps)?$/.test(t) && UNIT_ALIASES[lower]) return tryParseUnit(UNIT_ALIASES[lower]);
+  // All-caps sheets write "POWER (MW)" for milliwatts; no spacecraft unit draws megawatts.
+  if (t === 'MW') return tryParseUnit('mW');
+  // Likewise "mB/s" is megabyte per second (8 × a megabit).
+  if (/^mB(\/s(ec)?|ps)?$/.test(t)) return tryParseUnit('MB/s');
   const exact = tryParseUnit(t);
   if (exact) return exact;
   if (t.startsWith('K')) {
@@ -169,18 +174,55 @@ function resolveUnit(text: string): ResolvedUnit | null {
 type ParsedValue =
   | { kind: 'empty'; tbd?: boolean }
   | { kind: 'value'; si: number; expr: string; num: number; unit: string; usedDefault: boolean }
-  | { kind: 'expr'; expr: string; refs: string[] }
+  | { kind: 'expr'; expr: string; refs: string[]; si?: number }
   | { kind: 'bad'; reason: string };
 
 const EMPTY_WORDS = new Set(['-', '--', '–', '—', 'n/a', 'na', 'n.a.', 'none', 'nil', '/']);
 const TBD_WORDS = new Set(['tbd', 'tbc', 'tbs', '?', '??', 'unknown']);
 
-/** Parse a number written with optional thousands/decimal commas. Returns null if not a plain number. */
-function parseLooseNumber(s: string): number | null {
-  let t = s.replace(/[\s\u00a0']/g, '');
+/** How a sheet writes decimals: '1,5' (comma), '1.5' (dot), both, or no evidence either way. */
+type DecimalStyle = 'comma' | 'dot' | 'mixed' | 'unknown';
+
+/** What one number string proves about the decimal separator (null = nothing, e.g. "1,250" or "310"). */
+export function decimalEvidence(s: string): 'comma' | 'dot' | null {
+  const t = s.match(/^[+-]?\s*(\d[\d.,]*)/)?.[1]?.replace(/[.,]+$/, '');
+  if (!t) return null;
+  const commas = (t.match(/,/g) ?? []).length;
+  const dots = (t.match(/\./g) ?? []).length;
+  if (commas && dots) return t.lastIndexOf(',') > t.lastIndexOf('.') ? 'comma' : 'dot';
+  if (commas > 1) return 'dot';
+  if (dots > 1) return 'comma';
+  if (!commas && !dots) return null;
+  const [int, frac] = t.split(/[.,]/);
+  if (frac.length === 3 && int.length <= 3 && !/^0/.test(int)) return null; // could be a thousands group
+  return commas ? 'comma' : 'dot';
+}
+
+/**
+ * Parse a number written with optional thousands/decimal separators. Returns null if not a plain number.
+ * "0,310" is always 0.31 (no thousands group starts with 0). "1,250" is 1.25 in a decimal-comma sheet, else 1250;
+ * "1.250" is 1250 in a decimal-comma sheet, else 1.25.
+ */
+function parseLooseNumber(s: string, style: DecimalStyle = 'unknown'): number | null {
+  // Spaces and apostrophes only as thousands separators ("1 250", "1'250"): "10 20" is two numbers.
+  let t = s.trim().replace(/(\d)[\s\u00a0'](?=\d{3}(?!\d))/g, '$1').replace(/^([+-])\s+/, '$1');
   if (t === '') return null;
-  if (/^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/,/g, '');
-  else if (!t.includes('.') && (t.match(/,/g) ?? []).length === 1) t = t.replace(',', '.');
+  const grouped = (sep: string) => new RegExp(`^[+-]?[1-9]\\d{0,2}(\\${sep}\\d{3})+`).test(t);
+  const lastComma = t.lastIndexOf(',');
+  const lastDot = t.lastIndexOf('.');
+  if (lastComma >= 0 && lastDot >= 0) {
+    const [thou, dec] = lastComma > lastDot ? ['.', ','] : [',', '.'];
+    if (!grouped(thou) || t.split(dec).length > 2) return null;
+    t = t.split(thou).join('').replace(dec, '.');
+  } else if (lastComma >= 0) {
+    const all = /^[+-]?[1-9]\d{0,2}(,\d{3})+$/.test(t);
+    const many = t.split(',').length > 2;
+    if (all && (many || style !== 'comma')) t = t.replace(/,/g, '');
+    else if (!many) t = t.replace(',', '.');
+  } else if (lastDot >= 0) {
+    const all = /^[+-]?[1-9]\d{0,2}(\.\d{3})+$/.test(t);
+    if (all && (t.split('.').length > 2 || style === 'comma')) t = t.replace(/\./g, '');
+  }
   if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(t)) return null;
   const n = Number(t);
   return Number.isFinite(n) ? n : null;
@@ -200,7 +242,7 @@ function cleanString(s: string): string {
  * Parse a numeric cell for a property of dimension `dim`.
  * `defaultUnit` applies to bare numbers.
  */
-function parseValueCell(c: Cell, dim: Dim, defaultUnit: ResolvedUnit): ParsedValue {
+function parseValueCell(c: Cell, dim: Dim, defaultUnit: ResolvedUnit, style: DecimalStyle = 'unknown'): ParsedValue {
   if (isBlank(c)) return { kind: 'empty' };
   if (isDate(c)) return { kind: 'bad', reason: 'is a date, not a number' };
   if (typeof c === 'boolean') return { kind: 'bad', reason: `is a boolean (${c}), not a number` };
@@ -225,7 +267,7 @@ function parseValueCell(c: Cell, dim: Dim, defaultUnit: ResolvedUnit): ParsedVal
   // 1. number + optional unit (optionally followed by a parenthetical remark)
   const m = s.match(/^([+-]?[\d.,'\s]*\d[\d.,']*(?:[eE][+-]?\d+)?)\s*(.*?)\s*(\([^)]*\))?$/);
   if (m) {
-    const n = parseLooseNumber(m[1]);
+    const n = parseLooseNumber(m[1], style);
     if (n !== null) {
       const unitText = m[2].replace(/\.$/, '').trim();
       if (unitText === '' || /^(each|ea|per unit|\/unit|\/ea)$/i.test(unitText)) return fromNumber(n, defaultUnit, true);
@@ -235,6 +277,11 @@ function parseValueCell(c: Cell, dim: Dim, defaultUnit: ResolvedUnit): ParsedVal
         return fromNumber(n, u, false);
       }
     }
+  }
+
+  // "100-120" or "50 g - 60 g" typed in a cell is a range, not a subtraction (a real formula starts with "=").
+  if (!/^\s*=/.test(raw) && /^[\d.,]+\s*[^\d\s+*/()^.,-]*\s*-\s*[\d.,]+\s*[^\d\s+*/()^.,-]*$/.test(s)) {
+    return { kind: 'bad', reason: `"${raw.trim()}" looks like a range; enter one value` };
   }
 
   // 2. a formula: Satsheet expression syntax (e.g. "2*150 g", "battery.mass * 2")
@@ -248,7 +295,7 @@ function parseValueCell(c: Cell, dim: Dim, defaultUnit: ResolvedUnit): ParsedVal
     if (!Number.isFinite(q.v)) return { kind: 'bad', reason: 'is not a finite number' };
     if (isDimless(q.d) && !isDimless(dim)) return fromNumber(q.v, defaultUnit, true);
     if (!dimEq(q.d, dim)) return { kind: 'bad', reason: `"${raw.trim()}" has the wrong dimension (expected ${defaultUnit.unit})` };
-    return { kind: 'expr', expr: s, refs: [] };
+    return { kind: 'expr', expr: s, refs: [], si: q.v };
   } catch {
     return { kind: 'bad', reason: `"${raw.trim()}" is not a number` };
   }
@@ -256,7 +303,7 @@ function parseValueCell(c: Cell, dim: Dim, defaultUnit: ResolvedUnit): ParsedVal
 
 type TempUnit = 'C' | 'K' | 'F';
 
-function parseTempCell(c: Cell, headerUnit: TempUnit): { ok: true; value: number } | { ok: false; reason: string } | null {
+function parseTempCell(c: Cell, headerUnit: TempUnit, style: DecimalStyle): { ok: true; value: number } | { ok: false; reason: string } | null {
   if (isBlank(c)) return null;
   if (isDate(c) || typeof c === 'boolean') return { ok: false, reason: 'is not a temperature' };
   let n: number | null;
@@ -267,7 +314,7 @@ function parseTempCell(c: Cell, headerUnit: TempUnit): { ok: true; value: number
     if (s === '' || EMPTY_WORDS.has(s.toLowerCase()) || TBD_WORDS.has(s.toLowerCase())) return null;
     const m = s.match(/^([+-]?[\d.,]+)\s*(°\s*c|deg\s*c|degc|c|celsius|k|kelvin|°\s*f|f)?$/i);
     if (!m) return { ok: false, reason: `"${s}" is not a temperature` };
-    n = parseLooseNumber(m[1]);
+    n = parseLooseNumber(m[1], style);
     const u = (m[2] ?? '').toLowerCase().replace(/[^a-z]/g, '');
     if (u === 'k' || u === 'kelvin') unit = 'K';
     else if (u === 'f') unit = 'F';
@@ -304,6 +351,7 @@ function parseMaturity(c: Cell): MaturityClass | null {
   if (isBlank(c)) return null;
   if (typeof c === 'number') return maturityFromTrl(c);
   if (typeof c !== 'string') return null;
+  if (/^\s*\d[.,]\d+\s*$/.test(c)) return maturityFromTrl(Number(c.trim().replace(',', '.')));
   const s = norm(c);
   if (['estimate', 'new', 'modified', 'cots', 'measured'].includes(s)) return s as MaturityClass;
   const trl = s.match(/^trl ?(\d)$|^(\d)$|\btrl ?(\d)\b/);
@@ -367,6 +415,8 @@ const POWER_NOISE = new Set(['power', 'pwr', 'p', 'mode', 'modes', 'consumption'
   'avg', 'average', 'orbit', 'typ', 'typical', 'in', 'per', 'unit', 'each', 'ea', 'the', 'of', 'cbe', 'value', 'on', 'nom']);
 const DATA_NOISE = new Set(['data', 'rate', 'rates', 'bit', 'bits', 'bitrate', 'datarate', 'generation', 'gen', 'generated',
   'mode', 'modes', 'avg', 'average', 'typ', 'typical', 'in', 'per', 'unit', 'each', 'the', 'of', 'cbe', 'value', 'on', 'production']);
+const MASS_RE = /\b(mass|weight|wt|masse|gewicht)\b/;
+const isBudgetUnit = (u: ResolvedUnit | null): boolean => !!u && (dimEq(u.dim, DIMS.mass) || dimEq(u.dim, DIMS.power) || dimEq(u.dim, DIMS.dataRate));
 const TOTAL_RE = /\b(total|totals|subtotal|sum|combined|overall|extended|all units|incl qty|x qty|qty x)\b/;
 const PER_UNIT_RE = /\b(unit|per unit|each|single|ea)\b/;
 
@@ -382,7 +432,15 @@ function classifyHeader(raw: Cell, ctx: ClassifyCtx): Field | null {
   const base = text.replace(/[[(]([^\])]*)[\])]/g, (_m, inner: string) => {
     const u = resolveUnit(inner);
     if (u && !unitCand) unitCand = u;
-    else words.push(inner);
+    else {
+      // "(g/unit)", "[g each]", "(mW, average)": one budget unit among other words.
+      const toks = inner.split(/[\s,;]+/).flatMap((t) => (isBudgetUnit(resolveUnit(t)) ? [t] : t.split('/'))).filter(Boolean);
+      const hits = toks.filter((t) => isBudgetUnit(resolveUnit(t)));
+      if (!unitCand && hits.length === 1) {
+        unitCand = resolveUnit(hits[0])!;
+        words.push(toks.filter((t) => t !== hits[0]).join(' '));
+      } else words.push(inner);
+    }
     return ' ';
   });
   let baseText = `${base} ${words.join(' ')}`;
@@ -398,7 +456,19 @@ function classifyHeader(raw: Cell, ctx: ClassifyCtx): Field | null {
       }
     }
   }
-  const n = norm(baseText);
+  // A unit in the middle ("Mass g CBE"), only when it fits the keyword. "w/ margin" is not watts.
+  if (!unitCand) {
+    const mid = [...base.matchAll(/(?:^|[\s,_])([A-Za-zµμ]+(?:\/s(?:ec)?)?)(?=$|[\s,_])/g)].map((x) => x[1]).filter((t) => {
+      const u = resolveUnit(t);
+      return u && ((dimEq(u.dim, DIMS.mass) && MASS_RE.test(nFull)) || (dimEq(u.dim, DIMS.power) && /\b(power|pwr|consumption|draw)\b/.test(nFull)));
+    });
+    if (mid.length === 1) {
+      unitCand = resolveUnit(mid[0])!;
+      baseText = baseText.replace(new RegExp(`(^|[\\s,_])${mid[0]}(?=$|[\\s,_])`), '$1');
+    }
+  }
+  // "w/o margin", "excl. margin": this IS the margin-free value we want.
+  const n = norm(baseText).replace(/\b(w o|without|excl|excluding|before|no|ex) (the )?(margins?|contingency)\b/g, ' ').trim().replace(/\s+/g, ' ');
   const has = (re: RegExp) => re.test(nFull);
 
   // Temperatures (use the full text: "Op temp (min)" must keep "min").
@@ -456,7 +526,7 @@ function classifyHeader(raw: Cell, ctx: ClassifyCtx): Field | null {
     return { f: 'prop', key: prop.key, ...(modeId ? { modeId, modeSlug } : {}), total, ...(unitCand ? { unit: unitCand } : {}) };
   };
 
-  if (/\b(mass|weight|wt|masse|gewicht)\b/.test(n)) {
+  if (MASS_RE.test(n)) {
     if (/\b(margin|contingency|mev|allocation|allocated|budget|limit|max|maximum|growth|uncertainty|percent)\b/.test(n) || unitCand?.unit === '%') {
       return { f: 'ignore', reason: 'margin/allocation column (margins are computed from maturity)' };
     }
@@ -564,7 +634,30 @@ function newRec(row: number, name: string, isGroup: boolean, maturity: MaturityC
   };
 }
 
-const SKIP_NAME_RE = /^(sub[\s-]*)?totals?\b|^sum\b|^grand\s+total|^(system\s+)?margins?\b|\b(sub[\s-]*)?totals?$/i;
+const SKIP_NAME_RE =
+  /^(sub[\s-]*)?totals?\b|^sum\b|^grand\s+total|^(system\s+|mass\s+|power\s+|design\s+)?(margins?\b|contingency\s*($|[(\d:%]))|^((spacecraft|satellite|system|launch)\s+)?(dry|wet|launch)\s+mass\b|\b(sub[\s-]*)?totals?$/i;
+
+/** A footnote under the table: "* mass excludes harness", "Note: ...", with nothing in the other columns. */
+function isFootnote(raw: string, row: Cell[]): boolean {
+  const s = raw.trim();
+  if (row.filter((c) => !isBlank(c)).length > 1) return false;
+  return /^notes?\s*[:.]/i.test(s) || (s.startsWith('*') && s.split(/\s+/).length >= 4);
+}
+
+/** Rows that state a total, a limit or a reserve under another name ("Dry mass", "Contingency 20 %", "Mass limit"). */
+const SUMMARY_TAIL = '(\\s*[(\\[:=].*|\\s+(budget|limit|with|incl\\w*|excl\\w*|without|w/.*|cbe|mev|at launch)\\b.*)?$';
+const SUMMARY_NAME_RE = new RegExp(
+  [
+    `^(overall|spacecraft|satellite|cubesat|system|s/c|estimated|current)?\\s*(dry|wet|launch|lift-?off|total|gross|net)\\s+(mass|weight|power)${SUMMARY_TAIL}`,
+    '^((system|mass|power|design|launch|equipment)\\s+)?(contingency|reserve|margin|uncertainty)(\\s*\\(.*\\)|\\s*[\\d.,]+\\s*%)?$',
+    '^(mass|weight|power)\\s+(limit|budget|allocation|allowance|available|remaining)(\\s*[(\\[:=].*)?$',
+    `^(max|maximum|max\\.|allowable|available|remaining)\\s+(allowable\\s+|launch\\s+|available\\s+)?(mass|weight|power)${SUMMARY_TAIL}`,
+    '^(gesamt\\w*|summe|totale)\\b.*$',
+  ].join('|'),
+  'i',
+);
+/** Skipped rows whose value should equal the sum of the hardware above (not limits, margins or partial sums). */
+const SHEET_TOTAL_RE = /^((grand|overall|spacecraft|satellite|cubesat|system)\s+)?(totals?|dry|wet|launch|sum|gesamt\w*|summe)\b/i;
 
 function detectHeaderRow(rows: Cell[][], ctx: ClassifyCtx): number {
   let best = -1;
@@ -618,7 +711,56 @@ export function importComponentsFromRows(rows: Cell[][], project: Project, optio
     warnings.push('Could not find a header row (expected a column such as "Name" or "Component" plus "Mass", "Qty", "Power" … in the first 15 rows).');
     return empty(-1);
   }
-  const headerCells = rows[headerRow] ?? [];
+  let headerCells: Cell[] = rows[headerRow] ?? [];
+  let firstDataRow = headerRow + 1;
+  // Two-row headers. (a) Units or mode names in the row below; (b) group titles ("Mass" merged over "CBE [g]")
+  // in the row above. A merged cell arrives as one value followed by blanks, so titles are carried to the right.
+  const isProp = (f: Field | null) => f?.f === 'prop' || f?.f === 'temp';
+  const join = (top: string, sub: string): string => {
+    const u = resolveUnit(sub.replace(/^[[(]|[\])]$/g, ''));
+    return u && !/[[(]/.test(sub) ? `${top} [${sub}]` : `${top} ${sub}`;
+  };
+  const width = (a: Cell[], b: Cell[]) => Math.max(a.length, b.length);
+  const below = rows[headerRow + 1] ?? [];
+  const nameAt = headerCells.findIndex((c) => classifyHeader(c, ctx)?.f === 'name');
+  if (
+    Array.isArray(below) && below.some((c) => !isBlank(c)) &&
+    below.every((c) => isBlank(c) || (typeof c === 'string' && !/^\s*[+-]?[\d.,]+/.test(c))) &&
+    (nameAt < 0 || isBlank(below[nameAt]) || /^\W*units?\W*$/i.test(cellText(below[nameAt])))
+  ) {
+    const merged: Cell[] = [];
+    let carry = '';
+    let used = 0;
+    for (let c = 0; c < width(headerCells, below); c++) {
+      const top = cellText(headerCells[c]);
+      const sub = cellText(below[c]);
+      if (top) carry = top;
+      const topField = classifyHeader(top, ctx);
+      const title = top || (sub && isProp(classifyHeader(`${carry} ${sub}`, ctx)) ? carry : '');
+      const both = sub && c !== nameAt ? join(title, sub) : top;
+      if (sub && c !== nameAt && isProp(classifyHeader(both, ctx)) && !(isProp(topField) && (topField as { unit?: unknown }).unit)) {
+        merged[c] = both;
+        used++;
+      } else merged[c] = headerCells[c];
+    }
+    if (used > 0) {
+      headerCells = merged;
+      firstDataRow = headerRow + 2;
+      warnings.push(`${rowLabel(headerRow + 1)} was read as part of the header (units or mode names).`);
+    }
+  }
+  const above = headerRow > 0 ? rows[headerRow - 1] : undefined;
+  if (Array.isArray(above) && above.some((c) => MASS_RE.test(norm(cellText(c))) || /\b(power|data)\b/.test(norm(cellText(c))))) {
+    let carry = '';
+    headerCells = headerCells.map((c, i) => {
+      if (cellText(above[i])) carry = cellText(above[i]);
+      const own = classifyHeader(c, ctx);
+      // A sheet title ("PULSE mass & power budget, rev C") is not a group title; a guess also needs a fitting unit.
+      if (!carry || carry.split(' ').length > 3 || isBlank(c) || own) return c;
+      const both = classifyHeader(`${carry} ${cellText(c)}`, ctx);
+      return (both?.f === 'prop' && both.unit) || both?.f === 'ignore' ? `${carry} ${cellText(c)}` : c;
+    });
+  }
   const columns: Column[] = [];
   const seenHeader = new Map<string, number>();
   for (let col = 0; col < headerCells.length; col++) {
@@ -686,6 +828,38 @@ export function importComponentsFromRows(rows: Cell[][], project: Project, optio
     return tryParseUnit(fallback) ?? tryParseUnit(p.unit) ?? { unit: '', factor: 1, dim: DIMS.none };
   };
 
+  // Decimal separator: decided once for the whole sheet from the text cells that prove it.
+  // If columns disagree (loads as "0.5", masses as "1,5"), each column decides for itself.
+  const numericText: string[] = [];
+  const textCol: number[] = [];
+  const byCol = new Map<number, Set<'comma' | 'dot' | null>>();
+  for (let r = firstDataRow; r < rows.length; r++) {
+    for (const c of [...propCols, ...tempCols]) {
+      const v = (rows[r] ?? [])[c.col];
+      if (typeof v === 'string' && /\d/.test(v)) {
+        const t = cleanString(v);
+        numericText.push(t);
+        textCol.push(c.col);
+        if (!byCol.has(c.col)) byCol.set(c.col, new Set());
+        byCol.get(c.col)!.add(decimalEvidence(t));
+      }
+    }
+  }
+  const styleOf = (e: Set<'comma' | 'dot' | null>): DecimalStyle => (e.has('comma') ? (e.has('dot') ? 'mixed' : 'comma') : e.has('dot') ? 'dot' : 'unknown');
+  const decimals = styleOf(new Set(numericText.map(decimalEvidence)));
+  const styleFor = (c: number): DecimalStyle => {
+    const own = decimals === 'mixed' && byCol.has(c) ? styleOf(byCol.get(c)!) : 'unknown';
+    return own === 'unknown' ? decimals : own;
+  };
+  if (decimals === 'comma') warnings.push('This sheet uses a decimal comma: "1,250" was read as 1.25 and "1.250" as 1250.');
+  else if (decimals !== 'dot') {
+    const open = numericText.filter((_, i) => styleFor(textCol[i]) === decimals); // the other columns settled it
+    const odd = open.map((t) => t.match(/^[+-]?[1-9]\d{0,2},\d{3}(?![\d.,])/)?.[0]).find(Boolean);
+    if (odd) warnings.push(`"${odd}" was read as ${parseLooseNumber(odd, decimals)} (comma = thousands). If your sheet uses a decimal comma, correct these values.`);
+    const dotted = open.map((t) => t.match(/^[+-]?[1-9]\d{0,2}\.\d{3}(?![\d.,])/)?.[0]).find(Boolean);
+    if (dotted) warnings.push(`"${dotted}" was read as ${parseLooseNumber(dotted, decimals)} (dot = decimal point). If your sheet uses dots for thousands, correct these values.`);
+  }
+
   /* ---- rows → records ---- */
   const recs: Rec[] = [];
   const nodes: Rec[] = []; // creation order (groups + recs)
@@ -693,6 +867,7 @@ export function importComponentsFromRows(rows: Cell[][], project: Project, optio
   let currentGroup: Rec | null = null;
   const unknownMaturity = new Map<string, number[]>();
   const badCells: string[] = [];
+  const sheetTotals: { row: number; label: string; si: number }[] = [];
 
   const fillRow = (rec: Rec, row: Cell[], r: number) => {
     if (matCol !== undefined && !isBlank(row[matCol])) {
@@ -709,7 +884,7 @@ export function importComponentsFromRows(rows: Cell[][], project: Project, optio
       if (typeof qc === 'number') q = qc;
       else if (typeof qc === 'string') {
         const m = cleanString(qc).match(/^[x×]?\s*([\d.,]+)\s*[x×]?\s*(pcs|pc|units|unit|ea|off)?\.?$/i);
-        q = m ? parseLooseNumber(m[1]) : null;
+        q = m ? parseLooseNumber(m[1], styleFor(qtyCol)) : null;
       }
       if (q === null || !Number.isFinite(q) || q < 0 || !Number.isInteger(q)) {
         warnings.push(`${rowLabel(r)} "${rec.name}": quantity "${cellText(qc)}" is not a whole number ≥ 0; using 1.`);
@@ -727,7 +902,7 @@ export function importComponentsFromRows(rows: Cell[][], project: Project, optio
       else rec.notes = rec.notes ? `${rec.notes} — ${v}` : v;
     }
     for (const tc of tempCols) {
-      const t = parseTempCell(row[tc.col], tc.field.unit);
+      const t = parseTempCell(row[tc.col], tc.field.unit, styleFor(tc.col));
       if (t === null) continue;
       if (!t.ok) {
         badCells.push(`${rowLabel(r)} "${rec.name}", ${tc.header}: ${t.reason}; skipped.`);
@@ -741,7 +916,7 @@ export function importComponentsFromRows(rows: Cell[][], project: Project, optio
       const prop = ctx.props.find((q) => q.key === pc.field.key)!;
       const dim = propDim(prop);
       const unit = unitFor(pc);
-      const v = parseValueCell(row[pc.col], dim, unit);
+      const v = parseValueCell(row[pc.col], dim, unit, styleFor(pc.col));
       if (v.kind === 'empty') {
         if (v.tbd) badCells.push(`${rowLabel(r)} "${rec.name}", ${pc.header}: "${cellText(row[pc.col])}" left blank.`);
         continue;
@@ -771,12 +946,15 @@ export function importComponentsFromRows(rows: Cell[][], project: Project, optio
         if (v.kind === 'value') {
           expr = fmtUnit(v.num / rec.quantity, v.unit);
           si = v.si / rec.quantity;
-        } else expr = rec.quantity === 1 ? v.expr : `(${v.expr}) / ${rec.quantity}`;
+        } else {
+          expr = rec.quantity === 1 ? v.expr : `(${v.expr}) / ${rec.quantity}`;
+          if (v.si !== undefined) si = v.si / rec.quantity;
+        }
       } else {
         expr = v.expr;
-        if (v.kind === 'value') si = v.si;
+        si = v.si;
       }
-      if (v.kind === 'value' && v.num < 0) warnings.push(`${rowLabel(r)} "${rec.name}", ${pc.header}: negative value ${v.expr} kept as entered.`);
+      if (v.si !== undefined && v.si < 0) warnings.push(`${rowLabel(r)} "${rec.name}", ${pc.header}: negative value ${v.expr} kept as entered.`);
       const entry: ValueEntry = rec.values[prop.key] ?? {};
       if (prop.modeDependent && pc.field.modeId) entry.byMode = { ...(entry.byMode ?? {}), [pc.field.modeId]: expr };
       else entry.expr = expr;
@@ -793,7 +971,7 @@ export function importComponentsFromRows(rows: Cell[][], project: Project, optio
       return typeof c === 'number' || (typeof c === 'string' && /\d/.test(c));
     });
 
-  for (let r = headerRow + 1; r < rows.length; r++) {
+  for (let r = firstDataRow; r < rows.length; r++) {
     const row = rows[r] ?? [];
     if (!Array.isArray(row) || row.every(isBlank)) continue;
     const nameRaw = row[nameCol.col];
@@ -801,9 +979,22 @@ export function importComponentsFromRows(rows: Cell[][], project: Project, optio
     const subText = subsysCol !== undefined ? cellText(row[subsysCol]) : '';
 
     const anyTotal = () => row.some((c) => typeof c === 'string' && /^(sub[\s-]*)?totals?\b|^grand\s+total|\btotals?$/i.test(c.trim()));
-    if ((name && SKIP_NAME_RE.test(name)) || (!name && subText && SKIP_NAME_RE.test(subText)) || (!name && anyTotal())) {
+    if ((name && (SKIP_NAME_RE.test(name) || SUMMARY_NAME_RE.test(name))) || (!name && subText && SKIP_NAME_RE.test(subText)) || (!name && anyTotal())) {
       skippedRows.push(r);
+      const label = name || subText || row.map(cellText).find(Boolean) || '';
+      if (SHEET_TOTAL_RE.test(label)) {
+        const mc = propCols.find((c) => c.field.key === 'mass' && c.field.total && !isBlank(row[c.col])) ?? propCols.find((c) => c.field.key === 'mass' && !isBlank(row[c.col]));
+        const v = mc ? parseValueCell(row[mc.col], DIMS.mass, unitFor(mc), styleFor(mc.col)) : null;
+        if (v && v.kind === 'value' && v.si > 0) sheetTotals.push({ row: r, label, si: v.si });
+      }
       warnings.push(`${rowLabel(r)} "${name || subText || 'total'}" skipped (totals and margins are computed by Satsheet).`);
+      continue;
+    }
+
+    const footnote = name ? cellText(nameRaw) : subText;
+    if (isFootnote(footnote, row)) {
+      skippedRows.push(r);
+      warnings.push(`${rowLabel(r)} "${footnote.length > 40 ? `${footnote.slice(0, 40)}…` : footnote}" skipped (looks like a footnote).`);
       continue;
     }
 
@@ -919,6 +1110,9 @@ export function importComponentsFromRows(rows: Cell[][], project: Project, optio
       if (x.wbs !== null) {
         if (byCode.has(x.wbs)) warnings.push(`${rowLabel(x.row)}: WBS number ${x.wbs} is used twice.`);
         else byCode.set(x.wbs, x);
+        // "1.0" (or "2.1.0") is the parent of "1.1" ("2.1.1") in NASA/PMI-style numbering.
+        const short = x.wbs.replace(/(\.0)+$/, '');
+        if (short !== x.wbs && !byCode.has(short)) byCode.set(short, x);
         const segs = x.wbs.split('.');
         x.parent = null;
         for (let k = segs.length - 1; k >= 1; k--) {
@@ -936,6 +1130,44 @@ export function importComponentsFromRows(rows: Cell[][], project: Project, optio
     const steps = indents.map((i) => i - minIndent).filter((i) => i > 0);
     const unit = Math.min(...steps);
     byDepthStack((x) => Math.round((x.indent - minIndent) / unit) + 1);
+  }
+  if (method === 'flat' && subsysCol === undefined) {
+    // No indentation, numbering or parent column, yet subsystem rows may carry the subtotal of the rows below
+    // (often only bold in the original, which is lost here).
+    const mass = (x: Rec) => (x.si.mass?.['*'] ?? 0) * x.quantity;
+    const spans: { head: Rec; kids: Rec[] }[] = [];
+    let covered = 0;
+    for (let i = 0; i < recs.length; i++) {
+      const own = mass(recs[i]);
+      if (own <= 0 || recs[i].quantity !== 1) continue;
+      let sum = 0;
+      for (let k = i + 1; k < recs.length; k++) {
+        sum += mass(recs[k]);
+        if (sum > own * 1.005) break;
+        if (Math.abs(sum - own) <= 0.005 * own) {
+          spans.push({ head: recs[i], kids: recs.slice(i + 1, k + 1) });
+          covered += k - i + 1;
+          i = k;
+          break;
+        }
+      }
+    }
+    const real = spans.filter((sp) => sp.kids.length >= 2);
+    if (real.length >= 2 && covered === recs.length) {
+      method = 'subtotal rows';
+      for (const sp of spans) for (const kid of sp.kids) kid.parent = sp.head;
+      warnings.push(`Rows ${spans.map((sp) => `"${sp.head.name}"`).join(', ')} equal the sum of the rows below them; they were read as subsystems containing those rows.`);
+    } else {
+      for (const sp of real) {
+        warnings.push(`${rowLabel(sp.head.row)} "${sp.head.name}": its mass equals the sum of the ${sp.kids.length} rows below it. If it is a subtotal, delete it or indent those rows; as imported, that mass counts twice.`);
+      }
+      for (let i = 3; i < recs.length; i++) {
+        const above = recs.slice(0, i).reduce((t, x) => t + mass(x), 0);
+        if (above > 0 && Math.abs(mass(recs[i]) - above) <= 0.001 * above) {
+          warnings.push(`${rowLabel(recs[i].row)} "${recs[i].name}": its mass equals the sum of all ${i} rows above it. If it is a total, delete it; as imported, that mass counts twice.`);
+        }
+      }
+    }
   }
   if (method !== 'flat' && subsysCol !== undefined) method += ' + subsystem column';
   else if (subsysCol !== undefined) method = 'subsystem column';
@@ -1006,6 +1238,22 @@ export function importComponentsFromRows(rows: Cell[][], project: Project, optio
       }
       // Invalidate cached roll-ups of this node (values changed).
       rolledCache.delete(x);
+    }
+  }
+
+  /* ---- cross-check against the sheet's own total ---- */
+  if (sheetTotals.length > 0 && !nodes.some((x) => hasNonLiteral(x, 'mass'))) {
+    rolledCache.clear();
+    const tops = nodes.filter((x) => !x.parent);
+    const got = tops.reduce((t, x) => t + rolled(x, 'mass', '*'), 0);
+    const close = (a: number, b: number) => Math.abs(a - b) <= 0.01 * Math.max(a, b);
+    if (!sheetTotals.some((t) => close(t.si, got))) {
+      const t = sheetTotals[0];
+      const once = (x: Rec): number => (ownSi(x, 'mass', '*') ?? 0) + x.children.reduce((q, c) => q + once(c), 0);
+      const hint = sheetTotals.some((q) => close(q.si, tops.reduce((a, x) => a + once(x), 0)))
+        ? ' The two agree if quantities are ignored, so the mass column seems to already include the quantity: rename its header to "Total mass" and import again.'
+        : ' Check units, skipped cells and subtotals before using these numbers.';
+      warnings.unshift(`The sheet's own total (${rowLabel(t.row)} "${t.label}", ${formatNumber(t.si, 4)} kg) does not match the imported mass (${formatNumber(got, 4)} kg).${hint}`);
     }
   }
 
@@ -1108,7 +1356,7 @@ export function exportImportTemplateRows(project: Project): Cell[][] {
     if (expr === undefined || expr.trim() === '') return null;
     const target = tryParseUnit(unit);
     if (!target) return expr;
-    const v = parseValueCell(expr, dim, target);
+    const v = parseValueCell(expr, dim, target, 'dot');
     if (v.kind === 'value') return Number((v.si / target.factor).toPrecision(12));
     return expr;
   };

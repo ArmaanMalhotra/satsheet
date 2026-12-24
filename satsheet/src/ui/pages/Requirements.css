@@ -101,3 +101,11 @@
 @media (max-width: 1100px) {
   .req-summary { grid-template-columns: 1fr; }
 }
+
+/* Verification view */
+.closeout-bar { gap: 6px; margin-bottom: 10px; }
+.closeout-method { text-transform: capitalize; margin-right: 4px; }
+.closeout-warnings { margin: 0; padding-left: 18px; }
+.closeout-record { display: grid; grid-template-columns: 132px 100px 1fr 1fr; gap: 6px; padding: 8px; margin: 6px 0; border: 1px solid var(--border); border-radius: 6px; }
+.req-actions { flex-shrink: 0; gap: 8px; }
+.closeout-sheets { border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; margin: 0 0 10px; display: grid; gap: 4px; }

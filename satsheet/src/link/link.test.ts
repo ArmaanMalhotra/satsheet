@@ -200,3 +200,24 @@ describe('context, overrides and warnings', () => {
     expect(linkMarginStatus(-1)).toBe('fail');
   });
 });
+
+describe('input traps', () => {
+  const link = (over: Partial<LinkBudgetInput> = {}) => ({ ...defaultLink('l', 'l'), ...over });
+  it('a loss typed as a negative number is flagged (it would raise the margin by twice its size)', () => {
+    const good = computeLink(link({ txLineLossDb: 2 }), { altitudeKm: 500 });
+    const bad = computeLink(link({ txLineLossDb: -2 }), { altitudeKm: 500 });
+    expect(bad.marginDb - good.marginDb).toBeCloseTo(4, 9);
+    expect(bad.warnings.join(' ')).toMatch(/Transmit line losses .*-2 dB/);
+    expect(good.warnings.join(' ')).not.toMatch(/negative loss/i);
+  });
+  it('eccentric orbit: states the margin at apogee', () => {
+    // a − R = 1300 km, e = 0.1: time-averaged altitude = 7678.137·(1 + 0.005) − 6378.137 = 1338.4 km;
+    // apogee = 7678.137·1.1 − 6378.137 = 2067.8 km. At 10° elevation d = R(√(k² − cos²ε) − sin ε):
+    // k = 1.20984 → 3374.7 km; k = 1.32420 → 4538.7 km; ΔFSPL = 20·log10(4538.7/3374.7) = 2.57 dB.
+    const r = computeLink(link(), { altitudeKm: 1338.4, eccentricity: 0.1 });
+    const w = r.warnings.find((x) => /apogee/.test(x))!;
+    expect(w).toMatch(/2068 km/);
+    expect(w).toMatch(/2\.6 dB/);
+    expect(computeLink(link(), { altitudeKm: 500, eccentricity: 0.001 }).warnings.join(' ')).not.toMatch(/apogee/);
+  });
+});

@@ -42,14 +42,15 @@ export function runEngineGoldenCases(): GoldenResult[] {
 
 // Extra helpers (pure) for the UI/export.
 export { requiredBatteryCapacityWh, requiredArrayPowerW, solarArrayOutputW } from './power';
-export { parseUnit, unitStringOf, describeDim, formatNumber, autoUnit, CUBESAT_U_M3 } from './units';
-export { parseExpression, collectRefs, FUNCTIONS } from './expr';
+export { parseUnit, isUnitAtom, unitStringOf, describeDim, formatNumber, autoUnit, CUBESAT_U_M3 } from './units';
+export { parseExpression, collectRefs, refPositions, FUNCTIONS } from './expr';
 
 // ---- Phase 2 ----
 export { computeThermal, equilibriumTempK, radiatedPowerW, earthViewFactor, STEFAN_BOLTZMANN, THERMAL_WARN_BAND_C } from './thermal';
 export { createBaseline, addBaseline, snapshotProject, diffProjects, countChanges, compareEvaluations, type BaselineOptions } from './diff';
 export { dependentsOf, dependenciesOf, impactedComponentIds, previewChange, type DependencyInfo, type DependencyKind, type DepOptions } from './deps';
-export { runTradeStudy, solveMinimum, setVariable, parseLiteral, type TradeVariable, type TradeResultExt, type SolveOptions, type SolveResult, type ParsedLiteral } from './trade';
+export { nameList } from './evaluate';
+export { runTradeStudy, isFeasible, solveMinimum, setVariable, parseLiteral, type TradeVariable, type TradeResultExt, type SolveOptions, type SolveResult, type ParsedLiteral } from './trade';
 export { importComponentsFromRows, exportImportTemplateRows, type Cell, type ImportOptions, type ImportResult } from './import';
 export { listCatalog, findCatalogItem, applyCatalogItem, catalogStateForMode, type ApplyCatalogOptions, type CatalogState } from '../samples/catalog';
 export { convertToSI, ZERO_CELSIUS_K, OFFSET_UNITS } from './units';

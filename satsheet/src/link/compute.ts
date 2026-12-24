@@ -16,6 +16,7 @@
 import type { LinkBudgetInput, LinkLineItem, LinkResult } from '../model/types';
 import {
   BOLTZMANN_DBW_PER_K_HZ,
+  EARTH_RADIUS_KM,
   RECOMMENDED_MARGIN_DB,
   atmosphericLossEstimateDb,
   fsplDb,
@@ -25,7 +26,10 @@ import {
 } from './maths';
 
 export interface LinkContext {
+  /** Time-averaged orbit altitude, km. */
   altitudeKm?: number | null;
+  /** Orbit eccentricity: above 0.01 the result also states the margin at apogee. */
+  eccentricity?: number | null;
 }
 
 const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
@@ -139,6 +143,30 @@ export function computeLink(input: LinkBudgetInput, ctx: LinkContext = {}): Link
   push('implementation_loss', 'Implementation loss', input.implementationLossDb, 'dB', '-');
   const margin = ebn0 - input.requiredEbN0Db - input.implementationLossDb;
   push('margin', 'Link margin', margin, 'dB', '=', 'Eb/N0 method');
+
+  // Losses are entered as positive dB and subtracted; "-2 dB" would silently add 2 dB of margin.
+  for (const [label, v] of [
+    ['Transmit line losses', input.txLineLossDb],
+    ['Transmit pointing loss', input.txPointingLossDb],
+    ['Polarization loss', input.polarizationLossDb],
+    ['Atmospheric loss', input.atmosphericLossDb],
+    ['Ionospheric loss', input.ionosphericLossDb],
+    ['Rain loss', input.rainLossDb],
+    ['Receive line losses', input.rxLineLossDb],
+    ['Receive pointing loss', input.rxPointingLossDb],
+    ['Implementation loss', input.implementationLossDb],
+  ] as const) {
+    if (isNum(v) && v < 0) warnings.push(`${label} is a negative loss (${v} dB) and raises the margin. Enter losses as positive numbers.`);
+  }
+  // Eccentric orbit: the range above uses the time-averaged altitude; the worst case is apogee.
+  const ecc = ctx.eccentricity;
+  if (slantNote !== 'override' && altitudeNote === 'from orbit' && isNum(ecc) && ecc > 0.01 && ecc < 1 && Number.isFinite(margin)) {
+    const apogeeKm = ((EARTH_RADIUS_KM + altitudeKm) / (1 + (ecc * ecc) / 2)) * (1 + ecc) - EARTH_RADIUS_KM;
+    const extra = 20 * Math.log10(slantRangeKm(apogeeKm, elevationDeg) / slant);
+    warnings.push(
+      `Eccentric orbit: this budget uses the time-averaged altitude (${altitudeKm.toFixed(0)} km). At apogee (${apogeeKm.toFixed(0)} km) the path loss is ${extra.toFixed(1)} dB higher, so the margin is ${(margin - extra).toFixed(1)} dB. Set an altitude override to size for apogee.`,
+    );
+  }
 
   if (Number.isFinite(margin)) {
     if (margin < 0) warnings.push(`Link does not close: margin ${margin.toFixed(1)} dB is negative.`);

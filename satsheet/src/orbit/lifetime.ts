@@ -129,7 +129,7 @@ export function estimateLifetime(inp: LifetimeInput): LifetimeResult {
   const thin = samples.filter((_, i) => i % step === 0 || i === samples.length - 1);
   const years = capped ? MAX_LIFETIME_YEARS : t / YEAR_S;
   if (capped) warnings.push(`Lifetime exceeds ${MAX_LIFETIME_YEARS} years (calculation capped).`);
-  warnings.push('Lifetime assumes constant solar activity; real lifetimes typically fall within a factor ~2 of this value depending on the solar cycle. Compare low/moderate/high.');
+  warnings.push('Lifetime assumes constant solar activity; the solar cycle can change it by a factor of 2 to 8 at 400–600 km. Compare low/moderate/high.');
   if (years > limit) warnings.push(`Estimated lifetime ${years.toFixed(1)} yr exceeds the ${limit}-year limit (FCC 22-74 5-year rule for LEO).`);
   if (e > 0.01) warnings.push('Eccentric orbit: decay uses orbit-averaged equations; perigee density dominates.');
   return { lifetimeYears: years, samples: thin, ballisticCoefficientKgM2: B, model, compliant: !capped && years <= limit, warnings };

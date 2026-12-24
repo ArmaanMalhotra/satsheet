@@ -19,6 +19,7 @@
  * This module must not import the engine index (the engine re-exports it).
  */
 import type { CatalogItem, Component, MaturityClass, Mode, Project, ValueEntry } from '../model/types';
+import { BATTERY_PROP } from '../model/batteryLink';
 import { RESERVED_FIRST_SEGMENTS } from '../engine/evaluate';
 
 type Cat = CatalogItem['category'];
@@ -501,6 +502,12 @@ function applyValues(project: Project, comp: Component, item: CatalogItem): void
       byMode,
       ...(prev?.marginPct !== undefined ? { marginPct: prev.marginPct } : {}),
     };
+  }
+
+  // Capacity follows the part once the power budget takes it from the tree (model/batteryLink.ts).
+  if (propKeys.has(BATTERY_PROP)) {
+    if (typeof item.specs?.capacityWh === 'number') values[BATTERY_PROP] = { expr: `${num(item.specs.capacityWh)} Wh` };
+    else delete values[BATTERY_PROP];
   }
 
   comp.values = values;

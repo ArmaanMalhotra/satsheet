@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { create } from 'zustand';
 import { X } from '../components/icons';
 
@@ -22,7 +22,6 @@ export function ConfirmHost() {
     if (!req) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') close(false);
-      if (e.key === 'Enter') close(true);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -59,10 +58,28 @@ export function Drawer({ title, onClose, children, footer, width }: { title: Rea
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
+  const box = useRef<HTMLElement>(null);
+  // Keyboard: focus moves into the panel, stays there, and goes back to where it was.
+  useEffect(() => {
+    const from = document.activeElement as HTMLElement | null;
+    if (!box.current?.contains(from)) box.current?.focus();
+    return () => {
+      if (from?.isConnected) from.focus({ preventScroll: true });
+    };
+  }, []);
+  const keepInside = (e: ReactKeyboardEvent) => {
+    if (e.key !== 'Tab' || !box.current) return;
+    const items = [...box.current.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), input:not(:disabled):not([hidden]), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]')].filter((x) => x.offsetParent !== null);
+    const [first, last] = [items[0], items[items.length - 1]];
+    const at = document.activeElement;
+    if (!first || (e.shiftKey ? at !== first && at !== box.current : at !== last)) return;
+    e.preventDefault();
+    (e.shiftKey ? last : first).focus();
+  };
   return (
     <>
       <div className="overlay" style={{ background: 'rgba(15,23,42,0.18)' }} onMouseDown={onClose} />
-      <aside className="drawer" role="dialog" aria-modal="true" style={width ? { width } : undefined}>
+      <aside ref={box} tabIndex={-1} className="drawer" role="dialog" aria-modal="true" onKeyDown={keepInside} style={{ outline: 'none', ...(width ? { width } : {}) }}>
         <div className="drawer-header">
           <h2 className="grow">{title}</h2>
           <button className="btn btn-ghost btn-icon" onClick={onClose} aria-label="Close">

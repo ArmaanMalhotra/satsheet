@@ -38,7 +38,7 @@ export function baselineVersion(b: Baseline): Version {
   const links = linksFor(b.snapshot, orbit?.altitudeKm ?? b.snapshot.orbit.elements?.altitudeKm);
   let evaluation: Evaluation | null = null;
   try {
-    evaluation = evaluateProject(b.snapshot, { orbit, links });
+    evaluation = evaluateProject(b.snapshot, { orbit, links, timeline: b.timeline ?? null });
   } catch {
     evaluation = null;
   }
@@ -65,6 +65,8 @@ export function compareVersions(before: Version, after: Version): { diff: Projec
  *   0 = neutral (temperatures, lifetime, data generated — "better" depends on context)
  */
 export function metricDirection(ref: string): 1 | -1 | 0 {
+  if (/^sim\.(min_soc|end_soc|delivered_per_day)$/.test(ref)) return 1;
+  if (/^sim\.(max_dod|unmet_load|peak_storage|peak_storage_fraction|data_lost|data_latency_(median|max))$/.test(ref)) return -1;
   if (/^link\.[a-z0-9_]+\.margin$/.test(ref)) return 1;
   if (/^(power\.margin|power\.energy_balance|data\.margin|data\.capacity_per_day|deltav\.propellant_margin|power\.[a-z0-9_]+\.margin)$/.test(ref)) return 1;
   if (/^system\.mass/.test(ref) || /\.mass(\.mev|\.total)?$/.test(ref)) return -1;

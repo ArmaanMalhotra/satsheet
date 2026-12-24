@@ -166,3 +166,18 @@ test('autosave restores the project after reload', async ({ page }) => {
   await page.reload();
   await expect(page.getByTestId('cell-battery-mass.own')).toContainText('0.333');
 });
+
+test('a station added by hand counts only once it has a position', async ({ page }) => {
+  await page.goto('/#/orbit');
+  await page.getByTestId('add-station').click();
+  const row = page.locator('tr', { has: page.locator('input[aria-label="Station name"]') }).last();
+  await expect(row).toContainText('Enter its position');
+  await expect(row.getByLabel('Use for data budget')).not.toBeChecked();
+  await row.getByLabel('Latitude').fill('51.5');
+  await row.getByLabel('Latitude').press('Enter');
+  await expect(row).toContainText('Enter its position'); // half a position is not a position
+  await row.getByLabel('Longitude').fill('0');
+  await row.getByLabel('Longitude').press('Enter');
+  await expect(row.getByLabel('Use for data budget')).toBeChecked();
+  await expect(row).not.toContainText('Enter its position');
+});

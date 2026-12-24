@@ -38,6 +38,9 @@ function toXlsxCell(c: Cell, col: Column | undefined): XlsxCell | null {
   const out: XlsxCell = {};
   if (c.v === null) {
     if (!c.status) return null;
+  } else if (c.num !== undefined) {
+    out.value = c.num;
+    out.type = Number;
   } else if (typeof c.v === 'number') {
     out.value = c.v;
     out.type = Number;
@@ -143,6 +146,11 @@ export async function renderWorkbook(ctx: ReportContext): Promise<ArrayBuffer> {
 /** Render the design change report workbook to bytes. */
 export async function renderComparisonWorkbook(ctx: ReportContext): Promise<ArrayBuffer> {
   return writeSheets(buildComparisonSheets(ctx));
+}
+
+/** Any stand-alone report model (e.g. the licensing annex) as a workbook, one sheet per section. */
+export async function renderModelWorkbook(model: ReportModel): Promise<ArrayBuffer> {
+  return writeSheets(model.sections.map((s) => sectionToSheet(s, model)));
 }
 
 export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';

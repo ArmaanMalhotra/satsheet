@@ -1,0 +1,11 @@
+/* Ground-station finder on the Orbit page */
+.nf-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; padding: 12px 14px 4px; }
+.nf-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-2); }
+.nf-form label > span { display: flex; align-items: center; gap: 4px; }
+.nf-form .input { width: 170px; }
+.nf-form .nf-check { flex-direction: row; align-items: center; min-height: 30px; }
+.nf-callout { margin: 10px 14px 0; }
+.nf-scroll { overflow-x: auto; margin-top: 10px; }
+.nf-sites { white-space: normal; min-width: 220px; }
+.nf-note, .nf-verdict { margin: 0; padding: 10px 14px 12px; font-size: 12px; color: var(--text-3); line-height: 1.5; }
+.nf-verdict { font-size: 13px; color: var(--text); }
