@@ -71,6 +71,7 @@ export function WelcomePanel() {
       const c = useProjectStore.getState().project.components.find((x) => x.slug === st.select);
       if (c) useUi.getState().selectComponent(c.id);
     }
+    if (st.id === 'swap') useUi.getState().setCatalogMode('swap');
     const next = [...new Set([...done, st.id])];
     setDone(next);
     lsSet('satsheet.tourDone', next.join(','));

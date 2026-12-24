@@ -326,3 +326,39 @@ table.tbl { border-collapse: separate; border-spacing: 0; width: 100%; font-size
 .welcome-side { display: flex; flex-direction: column; gap: 8px; width: 220px; }
 a.btn { text-decoration: none; color: var(--text); }
 @media (max-width: 1380px) { .welcome-side { width: 100%; flex-direction: row; align-items: center; justify-content: space-between; } }
+
+/* ---------- Phones: navigation becomes a tab strip, page columns stack ---------- */
+/* The .app prefix outranks each page's own column rules, whose files load later. */
+@media (max-width: 760px) {
+  .app {
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) var(--statusbar-h);
+    grid-template-areas: 'top' 'side' 'main' 'status'; height: 100dvh;
+  }
+  .app .sidebar { flex-direction: row; border-right: 0; border-bottom: 1px solid var(--border); min-width: 0; }
+  .app .brand, .app .sidebar-foot, .app .nav-section { display: none; }
+  .app .nav { flex-direction: row; overflow: auto hidden; padding: 5px 10px; min-width: 0; }
+  .app .nav-item { width: auto; height: 34px; padding: 0 10px; white-space: nowrap; scroll-margin: 0 28px; }
+  .app .topbar { flex-wrap: wrap; gap: 5px 2px; padding: 6px 8px; }
+  .app .project-name-input { flex: 1 1 180px; max-width: none; }
+  .app .page:not(.full) { padding: 14px 12px 32px; }
+  .app .topbar [data-testid='shortcuts-button'] { display: none; } /* no keyboard */
+  .app .page-header > div:first-child, .app .tree-title { flex: 1 1 100%; }
+  .app :is(.tree-title .subtitle, .tree-head .spacer) { display: none; }
+  .app .mp-kpis .kpi-value { font-size: 15px; white-space: normal; }
+  .app :is(.row, .req-actions, .cat-target, .tree-head, .tree-toolbar, .card-header) { flex-wrap: wrap; }
+  .app .req-actions { flex-shrink: 1; }
+  .app .pill { max-width: 100%; white-space: normal; height: auto; }
+  .app .card:has(> table, > div > table) { overflow-x: auto; }
+  .app .cat-target-select { max-width: 100%; }
+  .app .welcome-bar { flex-wrap: wrap; padding: 9px 12px; }
+  .app .welcome-body { padding: 2px 12px 12px; gap: 10px; }
+  .app .tour { grid-template-columns: minmax(0, 1fr); min-width: 0; flex-basis: 100%; gap: 5px; }
+  .app .tour-detail { display: none; }
+  .app .welcome-side { flex-direction: column; align-items: flex-start; }
+  .app :is(.grid-2, .grid-3, .grid-4, .sim-layout, .overview-row2, .th-grid, .ts-layout, .ts-editor-body, .ts-summary, .req-summary, .catb,
+    .links-layout, .link-body, .export-grid, .export-opts, .export-review, .val-areas, .imp-alt, .imp-dest-grid, .data-layout, .lic-two,
+    .orb-top, .con-grid, .pl-grid, .prop-grid, .mp-grid, .mp-config-body, .bl-top, .bl-cols) { grid-template-columns: minmax(0, 1fr); }
+  .app :is(.sim-kpis, .link-kpis, .data-kpis, .mp-kpis, .th-kpis, .lic-kpis, .pl-kpis, .prop-kpis, .orb-kpis, .req-filters, .bl-summary) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

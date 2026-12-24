@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { Component } from '../../model/types';
-import { CatalogBrowser, type CatalogMode } from '../components/CatalogDrawer';
+import { CatalogBrowser } from '../components/CatalogDrawer';
 import { PackagePlus, Replace, Network } from '../components/icons';
 import { useDerived } from '../state/derived';
 import { useUi } from '../state/ui';
@@ -30,7 +30,8 @@ export function CatalogPage() {
   const selectedId = useUi((s) => s.selectedComponentId);
   const select = useUi((s) => s.selectComponent);
   const go = useUi((s) => s.go);
-  const [mode, setMode] = useState<CatalogMode>('add');
+  const mode = useUi((s) => s.catalogMode);
+  const setMode = useUi((s) => s.setCatalogMode);
   const flat = useMemo(() => flatTree(project.components), [project.components]);
   const count = useMemo(() => safe(() => listCatalog().length, 0), []);
 

@@ -59,6 +59,9 @@ interface UiState {
   go: (p: PageId) => void;
   selectComponent: (id: string | null) => void;
   selectLink: (id: string | null) => void;
+  /** What picking a part in the catalogue does. */
+  catalogMode: 'add' | 'swap';
+  setCatalogMode: (m: UiState['catalogMode']) => void;
   setRequirementFilter: (f: UiState['requirementFilter']) => void;
   dismissBanner: () => void;
   toggleTheme: () => void;
@@ -104,6 +107,8 @@ export const useUi = create<UiState>((set, get) => ({
   },
   selectComponent: (id) => set({ selectedComponentId: id }),
   selectLink: (id) => set({ selectedLinkId: id }),
+  catalogMode: 'add',
+  setCatalogMode: (m) => set({ catalogMode: m }),
   setRequirementFilter: (f) => set({ requirementFilter: f }),
   dismissBanner: () => {
     lsSet('satsheet.bannerDismissed', '1');

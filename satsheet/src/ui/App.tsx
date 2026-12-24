@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState, useRef } from 'react';
 import {
   LayoutDashboard, Network, Zap, Orbit, Radio, Database, ListChecks, Variable, ShieldCheck, Download,
   Undo2, Redo2, FolderOpen, Save, FilePlus2, FileSpreadsheet, FileText, Moon, Sun, Satellite, ChevronDown, Sparkles, Cloud, CloudOff, Scale,
@@ -153,6 +153,11 @@ function Sidebar() {
   const page = useUi((s) => s.page);
   const go = useUi((s) => s.go);
   const { evaluation } = useDerived();
+  const nav = useRef<HTMLElement>(null);
+  // Keep the current page visible in the list: on a phone it is a strip that scrolls sideways.
+  useEffect(() => {
+    nav.current?.querySelector('[aria-current=page]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [page]);
   const reqCounts = { fail: 0, warn: 0, pass: 0, total: 0 };
   if (evaluation) {
     for (const r of Object.values(evaluation.requirements)) {
@@ -173,7 +178,7 @@ function Sidebar() {
           <div className="brand-sub">Spacecraft budgets</div>
         </div>
       </div>
-      <nav className="nav" aria-label="Main">
+      <nav className="nav" aria-label="Main" ref={nav}>
         {NAV.map((n) => (
           <div key={n.id}>
             {n.section && <div className="nav-section">{n.section}</div>}
